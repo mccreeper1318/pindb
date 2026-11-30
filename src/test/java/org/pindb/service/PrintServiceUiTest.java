@@ -129,6 +129,42 @@ class PrintServiceUiTest {
     }
 
     @Test
+    void configuredWidthWeightsReachGeneratedPreviewAndPrintPages() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition narrow = field(1, "Code", FieldType.TEXT, 0);
+            FieldDefinition wide = field(2, "Description", FieldType.TEXT, 1);
+            LocalDateTime now = LocalDateTime.of(2026, 11, 30, 16, 0);
+            RecordData record = new RecordData(1, now, now, null,
+                    new LinkedHashMap<>(Map.of(1L, "A1", 2L, "A longer description")));
+
+            PrintOptions options = new PrintOptions(
+                    PrintArrangement.COLUMNS,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    false,
+                    List.of(narrow.id(), wide.id()),
+                    Map.of(narrow.id(), 1.0, wide.id(), 3.0));
+            DatabaseInfo info = new DatabaseInfo(
+                    Path.of("widths.pindb"), "Widths", "", 1,
+                    DatabaseView.TABLE, false, 10);
+
+            List<Node> pages = PrintService.printablePages(
+                    info, List.of(narrow, wide), List.of(record), options,
+                    new PrintService.PrintArea(600, 700));
+
+            GridPane body = (GridPane) ((BorderPane) pages.getFirst()).getCenter();
+            double narrowWidth = body.getColumnConstraints().get(0).getPrefWidth();
+            double wideWidth = body.getColumnConstraints().get(1).getPrefWidth();
+
+            assertEquals(592.0, narrowWidth + wideWidth, 0.001);
+            assertEquals(narrowWidth * 3, wideWidth, 0.001);
+        });
+    }
+
+    @Test
     void generatedPreviewPagesUseTheSamePrintConfigurationAsFinalOutput() throws Exception {
         runOnFxThread(() -> {
             FieldDefinition name = field(1, "Name", FieldType.TEXT, 0);
