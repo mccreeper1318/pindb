@@ -13,9 +13,11 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.Spinner;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.stage.Window;
 import org.pindb.db.DatabaseService;
 import org.pindb.model.FieldDefinition;
@@ -31,6 +33,9 @@ import java.util.Map;
 import java.util.Set;
 
 public final class PrintOptionsDialog extends Dialog<PrintOptions> {
+    private static final int MIN_WIDTH_WEIGHT = 1;
+    private static final int MAX_WIDTH_WEIGHT = 10;
+
     public PrintOptionsDialog(Window owner, SettingsService settings, DatabaseService database,
                               List<FieldDefinition> fields) {
         this(owner, settings, database, fields, null);
@@ -40,7 +45,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                               List<FieldDefinition> fields, PrintOptions initial) {
         initOwner(owner);
         setTitle("Print Database");
-        setHeaderText("Choose formatting, field selection, and print column order before previewing");
+        setHeaderText("Choose formatting, field selection, order, and relative column widths before previewing");
         ButtonType print = new ButtonType("Continue", ButtonBar.ButtonData.OK_DONE);
         getDialogPane().getButtonTypes().addAll(print, ButtonType.CANCEL);
 
@@ -75,14 +80,18 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         ObservableList<FieldDefinition> printFields = FXCollections.observableArrayList(
                 printFieldOrder(fields, initial));
         Set<Long> selectedFieldIds = new HashSet<>();
-        if (initial == null) {
-            fields.forEach(field -> selectedFieldIds.add(field.id()));
-        } else {
-            selectedFieldIds.addAll(initial.fieldIds());
+        Map<Long, Integer> widthWeights = new LinkedHashMap<>();
+        for (FieldDefinition field : fields) {
+            boolean selected = initial == null || initial.fieldIds().contains(field.id());
+            if (selected) {
+                selectedFieldIds.add(field.id());
+            }
+            double configured = initial == null ? 1.0 : initial.columnWidthWeight(field.id());
+            widthWeights.put(field.id(), clampWidthWeight((int) Math.round(configured)));
         }
 
         ListView<FieldDefinition> fieldList = new ListView<>(printFields);
-        fieldList.setPrefHeight(210);
+        fieldList.setPrefHeight(230);
         fieldList.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(FieldDefinition field, boolean empty) {
@@ -92,18 +101,37 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                     setGraphic(null);
                     return;
                 }
+
                 CheckBox check = new CheckBox(field.name());
                 check.setSelected(selectedFieldIds.contains(field.id()));
                 check.setMaxWidth(Double.MAX_VALUE);
+
+                Spinner<Integer> width = new Spinner<>(
+                        MIN_WIDTH_WEIGHT, MAX_WIDTH_WEIGHT,
+                        widthWeights.getOrDefault(field.id(), MIN_WIDTH_WEIGHT));
+                width.setEditable(false);
+                width.setPrefWidth(82);
+                width.setDisable(!check.isSelected());
+                width.valueProperty().addListener((observable, oldValue, newValue) ->
+                        widthWeights.put(field.id(), newValue));
+
                 check.setOnAction(event -> {
                     if (check.isSelected()) {
                         selectedFieldIds.add(field.id());
                     } else {
                         selectedFieldIds.remove(field.id());
                     }
+                    width.setDisable(!check.isSelected());
                 });
+
+                Region spacer = new Region();
+                HBox.setHgrow(spacer, Priority.ALWAYS);
+                Label widthLabel = new Label("Width:");
+                HBox row = new HBox(8, check, spacer, widthLabel, width);
+                row.setAlignment(Pos.CENTER_LEFT);
+
                 setText(null);
-                setGraphic(check);
+                setGraphic(row);
             }
         });
 
@@ -123,7 +151,9 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         updateMoveButtons.run();
 
         Label orderHelp = new Label(
-                "Check the fields to include. Select a field and use Move Up/Move Down to set its report order.");
+                "Check fields to include and move them into report order. Width is relative: "
+                        + "a field set to 2 receives about twice the horizontal share of a field set to 1. "
+                        + "PinDB scales the result to the printable page width.");
         orderHelp.setWrapText(true);
 
         HBox orderButtons = new HBox(8, moveUp, moveDown);
@@ -148,7 +178,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(orderButtons, 0, 10, 2, 1);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
         getDialogPane().setContent(grid);
-        getDialogPane().setPrefWidth(590);
+        getDialogPane().setPrefWidth(680);
 
         setResultConverter(button -> {
             if (button != print) {
@@ -162,6 +192,12 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 UiUtil.warning(owner, "No Fields Selected", "Select at least one field to print.");
                 return null;
             }
+
+            Map<Long, Double> chosenWidths = new LinkedHashMap<>();
+            for (Long fieldId : chosen) {
+                chosenWidths.put(fieldId, widthWeights.getOrDefault(fieldId, MIN_WIDTH_WEIGHT).doubleValue());
+            }
+
             PrintArrangement selected = arrangement.getValue() == null
                     ? PrintArrangement.COLUMNS : arrangement.getValue();
             boolean landscape = "Landscape".equals(orientation.getValue());
@@ -169,7 +205,8 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
             database.setMeta("print_orientation", landscape ? "LANDSCAPE" : "PORTRAIT");
             database.setMeta("print_summaries", Boolean.toString(summaries.isSelected()));
             return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
-                    pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(), chosen);
+                    pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
+                    chosen, chosenWidths);
         });
         getDialogPane().sceneProperty().addListener((observable, oldScene, newScene) -> {
             if (newScene != null) {
@@ -200,6 +237,10 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
             }
         }
         return List.copyOf(ordered);
+    }
+
+    static int clampWidthWeight(int weight) {
+        return Math.max(MIN_WIDTH_WEIGHT, Math.min(MAX_WIDTH_WEIGHT, weight));
     }
 
     private static void moveSelectedField(ListView<FieldDefinition> fieldList, int offset) {
