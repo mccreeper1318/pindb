@@ -314,7 +314,7 @@ public final class PrintService {
         return pages;
     }
 
-    private static List<FieldDefinition> selectedFields(List<FieldDefinition> all, List<Long> selectedIds) {
+    static List<FieldDefinition> selectedFields(List<FieldDefinition> all, List<Long> selectedIds) {
         Map<Long, FieldDefinition> byId = new LinkedHashMap<>();
         all.forEach(field -> byId.put(field.id(), field));
         return selectedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
