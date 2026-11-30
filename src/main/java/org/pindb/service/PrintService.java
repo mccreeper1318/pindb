@@ -68,6 +68,7 @@ public final class PrintService {
     private static final double CELL_BASE_HEIGHT = 25;
     private static final double TEXT_LINE_HEIGHT = 15;
     private static final double FALLBACK_RENDER_SCALE = 2.0;
+    private static final double MIN_PRINT_COLUMN_WIDTH = 40.0;
 
     private PrintService() {
     }
@@ -324,17 +325,17 @@ public final class PrintService {
                                            PrintOptions options, PrintArea area) {
         List<Node> pages = new ArrayList<>();
         double bodyHeight = availableBodyHeight(options, area);
-        double columnWidth = printableColumnWidth(area, fields.size());
+        List<Double> columnWidths = printableColumnWidths(area, fields, options.columnWidthWeights());
         int index = 0;
         boolean firstPage = true;
         while (index < records.size() || (records.isEmpty() && firstPage)) {
-            GridPane grid = tableGrid(fields, columnWidth);
+            GridPane grid = tableGrid(fields, columnWidths);
             int row = 0;
             double used = 0;
             boolean headings = options.repeatHeadings() || firstPage;
             if (headings) {
                 addHeadings(grid, fields, row++);
-                used += estimateHeadingHeight(fields, columnWidth);
+                used += estimateHeadingHeight(fields, columnWidths);
             }
             if (records.isEmpty()) {
                 grid.add(tableCell("No entries in this database.", false), 0, row, Math.max(1, fields.size()), 1);
@@ -343,7 +344,7 @@ public final class PrintService {
             }
             while (index < records.size()) {
                 RecordData record = records.get(index);
-                double rowHeight = estimateRecordRowHeight(fields, record, columnWidth);
+                double rowHeight = estimateRecordRowHeight(fields, record, columnWidths);
                 if (row > (headings ? 1 : 0) && used + rowHeight > bodyHeight) {
                     break;
                 }
@@ -396,6 +397,10 @@ public final class PrintService {
     }
 
     static GridPane tableGrid(List<FieldDefinition> fields, double columnWidth) {
+        return tableGrid(fields, java.util.Collections.nCopies(Math.max(1, fields.size()), columnWidth));
+    }
+
+    static GridPane tableGrid(List<FieldDefinition> fields, List<Double> columnWidths) {
         GridPane grid = new GridPane();
         // GridPane grid lines are intended for debugging and can render inconsistently
         // when wrapped cells make one row taller than its neighbors. Draw the printable
@@ -403,11 +408,13 @@ public final class PrintService {
         grid.setGridLinesVisible(false);
         grid.setStyle("-fx-border-color: #9aa7b4; -fx-border-width: 1 0 0 1;");
         int count = Math.max(1, fields.size());
-        grid.setMinWidth(columnWidth * count);
-        grid.setPrefWidth(columnWidth * count);
-        grid.setMaxWidth(columnWidth * count);
+        double totalWidth = columnWidths.stream().mapToDouble(Double::doubleValue).sum();
+        grid.setMinWidth(totalWidth);
+        grid.setPrefWidth(totalWidth);
+        grid.setMaxWidth(totalWidth);
         for (int i = 0; i < count; i++) {
-            ColumnConstraints constraints = new ColumnConstraints(columnWidth, columnWidth, columnWidth);
+            double width = i < columnWidths.size() ? columnWidths.get(i) : totalWidth / count;
+            ColumnConstraints constraints = new ColumnConstraints(width, width, width);
             constraints.setHgrow(Priority.NEVER);
             grid.getColumnConstraints().add(constraints);
         }
@@ -528,6 +535,65 @@ public final class PrintService {
         return Math.max(1, (area.width() - 8) / Math.max(1, fieldCount));
     }
 
+    static List<Double> printableColumnWidths(PrintArea area, List<FieldDefinition> fields,
+                                              Map<Long, Double> configuredWeights) {
+        int count = Math.max(1, fields.size());
+        double availableWidth = Math.max(1, area.width() - 8);
+        if (fields.isEmpty()) {
+            return List.of(availableWidth);
+        }
+
+        double minimum = Math.min(MIN_PRINT_COLUMN_WIDTH, availableWidth / count);
+        List<Double> weights = fields.stream()
+                .map(field -> {
+                    Double configured = configuredWeights == null ? null : configuredWeights.get(field.id());
+                    return configured != null && Double.isFinite(configured) && configured > 0 ? configured : 1.0;
+                })
+                .toList();
+
+        double[] widths = new double[count];
+        boolean[] fixed = new boolean[count];
+        double remainingWidth = availableWidth;
+        double remainingWeight = weights.stream().mapToDouble(Double::doubleValue).sum();
+
+        boolean changed;
+        do {
+            changed = false;
+            for (int i = 0; i < count; i++) {
+                if (fixed[i]) {
+                    continue;
+                }
+                double candidate = remainingWeight <= 0
+                        ? remainingWidth / Math.max(1, count)
+                        : remainingWidth * weights.get(i) / remainingWeight;
+                if (candidate + 0.001 < minimum) {
+                    widths[i] = minimum;
+                    fixed[i] = true;
+                    remainingWidth -= minimum;
+                    remainingWeight -= weights.get(i);
+                    changed = true;
+                }
+            }
+        } while (changed && remainingWeight > 0);
+
+        int lastFlexible = -1;
+        for (int i = 0; i < count; i++) {
+            if (!fixed[i]) {
+                lastFlexible = i;
+                widths[i] = remainingWeight <= 0
+                        ? remainingWidth
+                        : remainingWidth * weights.get(i) / remainingWeight;
+            }
+        }
+
+        double assigned = java.util.Arrays.stream(widths).sum();
+        if (lastFlexible >= 0) {
+            widths[lastFlexible] += availableWidth - assigned;
+        }
+
+        return java.util.Arrays.stream(widths).boxed().toList();
+    }
+
     private static double availableBodyHeight(PrintOptions options, PrintArea area) {
         double reserved = PAGE_PADDING * 2;
         if (options.showDatabaseName() || options.showPrintDate()) {
@@ -539,15 +605,25 @@ public final class PrintService {
         return Math.max(100, area.height() - reserved);
     }
 
-    private static double estimateHeadingHeight(List<FieldDefinition> fields, double width) {
-        return fields.stream().mapToDouble(field -> estimateTextHeight(field.name(), width))
-                .max().orElse(CELL_BASE_HEIGHT);
+    private static double estimateHeadingHeight(List<FieldDefinition> fields, List<Double> widths) {
+        double tallest = CELL_BASE_HEIGHT;
+        for (int i = 0; i < fields.size(); i++) {
+            double width = i < widths.size() ? widths.get(i) : widths.getLast();
+            tallest = Math.max(tallest, estimateTextHeight(fields.get(i).name(), width));
+        }
+        return tallest;
     }
 
-    private static double estimateRecordRowHeight(List<FieldDefinition> fields, RecordData record, double width) {
-        return fields.stream().mapToDouble(field ->
-                        estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width))
-                .max().orElse(CELL_BASE_HEIGHT);
+    private static double estimateRecordRowHeight(List<FieldDefinition> fields, RecordData record,
+                                                  List<Double> widths) {
+        double tallest = CELL_BASE_HEIGHT;
+        for (int i = 0; i < fields.size(); i++) {
+            FieldDefinition field = fields.get(i);
+            double width = i < widths.size() ? widths.get(i) : widths.getLast();
+            tallest = Math.max(tallest,
+                    estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width));
+        }
+        return tallest;
     }
 
     private static double estimateRecordBlockHeight(List<FieldDefinition> fields, RecordData record, double width) {
