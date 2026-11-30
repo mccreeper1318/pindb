@@ -93,6 +93,42 @@ class PrintServiceUiTest {
     }
 
     @Test
+    void mixedCustomWidthsKeepWrappedRowsAndBordersAligned() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition notes = field(1, "Notes", FieldType.MULTILINE_TEXT, 0);
+            FieldDefinition email = field(2, "Email", FieldType.TEXT, 1);
+            GridPane grid = PrintService.tableGrid(List.of(notes, email), List.of(90.0, 210.0));
+
+            Label wrapped = PrintService.tableCell(
+                    "This deliberately long value should wrap several times inside the narrow custom column.",
+                    false);
+            Label shortValue = PrintService.tableCell("user@example.com", false);
+            grid.add(wrapped, 0, 0);
+            grid.add(shortValue, 1, 0);
+
+            StackPane root = new StackPane(grid);
+            Scene scene = new Scene(root, 320, 260);
+            Stage stage = new Stage();
+            try {
+                stage.setScene(scene);
+                stage.show();
+                root.applyCss();
+                root.layout();
+
+                assertEquals(90.0, grid.getColumnConstraints().get(0).getPrefWidth(), 0.001);
+                assertEquals(210.0, grid.getColumnConstraints().get(1).getPrefWidth(), 0.001);
+                assertEquals(300.0, grid.getPrefWidth(), 0.001);
+                assertTrue(wrapped.getHeight() > 40);
+                assertEquals(wrapped.getHeight(), shortValue.getHeight(), 0.5);
+                assertTrue(wrapped.getStyle().contains("-fx-border-width: 0 1 1 0;"));
+                assertTrue(shortValue.getStyle().contains("-fx-border-width: 0 1 1 0;"));
+            } finally {
+                stage.close();
+            }
+        });
+    }
+
+    @Test
     void generatedPreviewPagesUseTheSamePrintConfigurationAsFinalOutput() throws Exception {
         runOnFxThread(() -> {
             FieldDefinition name = field(1, "Name", FieldType.TEXT, 0);
