@@ -37,6 +37,15 @@ class PrintOptionsDialogTest {
                 databaseOrder.stream().map(FieldDefinition::name).toList());
     }
 
+    @Test
+    void relativeWidthControlsClampInvalidUiValues() {
+        assertEquals(1, PrintOptionsDialog.clampWidthWeight(0));
+        assertEquals(1, PrintOptionsDialog.clampWidthWeight(1));
+        assertEquals(5, PrintOptionsDialog.clampWidthWeight(5));
+        assertEquals(10, PrintOptionsDialog.clampWidthWeight(10));
+        assertEquals(10, PrintOptionsDialog.clampWidthWeight(99));
+    }
+
     private static FieldDefinition field(long id, String name, int position) {
         return new FieldDefinition(id, name, FieldType.TEXT, position,
                 false, "", "", "", false, null, List.of(), SummaryType.NONE);
