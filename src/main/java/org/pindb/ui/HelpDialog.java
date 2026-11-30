@@ -61,7 +61,7 @@ public final class HelpDialog extends Dialog<Void> {
                 tab("Printing and CSV", """
                         # Printing and CSV
 
-                        Use **File → Print** to select fields, portrait or landscape orientation, and a columns or rows layout. Column headings can repeat on each printed page.
+                        Use **File → Print** to select fields, portrait or landscape orientation, and a columns or rows layout. Select a field and use **Move Up** or **Move Down** to change its report order without changing the database's normal field order. Column headings can repeat on each printed page.
 
                         After printer/page setup, PinDB shows the exact generated pages before they are submitted. Move between pages to review the layout, choose **Back to Settings** to make changes, or choose **Print** to continue.
 

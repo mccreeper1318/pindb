@@ -33,6 +33,27 @@ class PrintServiceTest {
         assertEquals("$75.00", PrintService.summaries(List.of(amount), List.of(first, second)).get(amount));
     }
 
+    @Test
+    void selectedPrintFieldsFollowConfiguredOrderWithoutChangingDatabaseFields() {
+        FieldDefinition first = new FieldDefinition(1, "First", FieldType.TEXT, 0,
+                false, "", "", "", false, null, List.of(), SummaryType.NONE);
+        FieldDefinition second = new FieldDefinition(2, "Second", FieldType.TEXT, 1,
+                false, "", "", "", false, null, List.of(), SummaryType.NONE);
+        FieldDefinition third = new FieldDefinition(3, "Third", FieldType.TEXT, 2,
+                false, "", "", "", false, null, List.of(), SummaryType.NONE);
+        List<FieldDefinition> databaseFields = List.of(first, second, third);
+
+        List<FieldDefinition> printFields = PrintService.selectedFields(
+                databaseFields, List.of(third.id(), first.id()));
+
+        assertEquals(List.of("Third", "First"),
+                printFields.stream().map(FieldDefinition::name).toList());
+        assertEquals(List.of("First", "Second", "Third"),
+                databaseFields.stream().map(FieldDefinition::name).toList());
+        assertEquals(List.of(0, 1, 2),
+                databaseFields.stream().map(FieldDefinition::position).toList());
+    }
+
     private static RecordData record(long id, Map<Long, String> values) {
         LocalDateTime now = LocalDateTime.of(2026, 7, 27, 12, 0);
         return new RecordData(id, now, now, null, new LinkedHashMap<>(values));

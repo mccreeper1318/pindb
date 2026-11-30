@@ -1,16 +1,21 @@
 package org.pindb.ui;
 
 import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.stage.Window;
 import org.pindb.db.DatabaseService;
 import org.pindb.model.FieldDefinition;
@@ -18,9 +23,12 @@ import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
 import org.pindb.service.SettingsService;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class PrintOptionsDialog extends Dialog<PrintOptions> {
     public PrintOptionsDialog(Window owner, SettingsService settings, DatabaseService database,
@@ -32,7 +40,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                               List<FieldDefinition> fields, PrintOptions initial) {
         initOwner(owner);
         setTitle("Print Database");
-        setHeaderText("Choose formatting, then select printer settings and review the preview before printing");
+        setHeaderText("Choose formatting, field selection, and print column order before previewing");
         ButtonType print = new ButtonType("Continue", ButtonBar.ButtonData.OK_DONE);
         getDialogPane().getButtonTypes().addAll(print, ButtonType.CANCEL);
 
@@ -64,17 +72,62 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 ? Boolean.parseBoolean(database.getMeta("print_summaries", "true"))
                 : initial.includeSummaries());
 
-        Map<Long, CheckBox> fieldChecks = new LinkedHashMap<>();
-        VBox fieldBox = new VBox(7);
-        for (FieldDefinition field : fields) {
-            CheckBox check = new CheckBox(field.name());
-            check.setSelected(initial == null || initial.fieldIds().contains(field.id()));
-            fieldChecks.put(field.id(), check);
-            fieldBox.getChildren().add(check);
+        ObservableList<FieldDefinition> printFields = FXCollections.observableArrayList(
+                printFieldOrder(fields, initial));
+        Set<Long> selectedFieldIds = new HashSet<>();
+        if (initial == null) {
+            fields.forEach(field -> selectedFieldIds.add(field.id()));
+        } else {
+            selectedFieldIds.addAll(initial.fieldIds());
         }
-        ScrollPane fieldScroll = new ScrollPane(fieldBox);
-        fieldScroll.setFitToWidth(true);
-        fieldScroll.setPrefViewportHeight(180);
+
+        ListView<FieldDefinition> fieldList = new ListView<>(printFields);
+        fieldList.setPrefHeight(210);
+        fieldList.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(FieldDefinition field, boolean empty) {
+                super.updateItem(field, empty);
+                if (empty || field == null) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                CheckBox check = new CheckBox(field.name());
+                check.setSelected(selectedFieldIds.contains(field.id()));
+                check.setMaxWidth(Double.MAX_VALUE);
+                check.setOnAction(event -> {
+                    if (check.isSelected()) {
+                        selectedFieldIds.add(field.id());
+                    } else {
+                        selectedFieldIds.remove(field.id());
+                    }
+                });
+                setText(null);
+                setGraphic(check);
+            }
+        });
+
+        Button moveUp = new Button("Move Up");
+        Button moveDown = new Button("Move Down");
+        moveUp.setOnAction(event -> moveSelectedField(fieldList, -1));
+        moveDown.setOnAction(event -> moveSelectedField(fieldList, 1));
+        Runnable updateMoveButtons = () -> {
+            int index = fieldList.getSelectionModel().getSelectedIndex();
+            moveUp.setDisable(index <= 0);
+            moveDown.setDisable(index < 0 || index >= printFields.size() - 1);
+        };
+        fieldList.getSelectionModel().selectedIndexProperty()
+                .addListener((observable, oldValue, newValue) -> updateMoveButtons.run());
+        printFields.addListener((javafx.collections.ListChangeListener<FieldDefinition>) change ->
+                updateMoveButtons.run());
+        updateMoveButtons.run();
+
+        Label orderHelp = new Label(
+                "Check the fields to include. Select a field and use Move Up/Move Down to set its report order.");
+        orderHelp.setWrapText(true);
+
+        HBox orderButtons = new HBox(8, moveUp, moveDown);
+        orderButtons.setAlignment(Pos.CENTER_LEFT);
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
@@ -90,17 +143,20 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(repeatHeadings, 0, 5, 2, 1);
         grid.add(summaries, 0, 6, 2, 1);
         grid.add(new Label("Fields to print:"), 0, 7, 2, 1);
-        grid.add(fieldScroll, 0, 8, 2, 1);
+        grid.add(orderHelp, 0, 8, 2, 1);
+        grid.add(fieldList, 0, 9, 2, 1);
+        grid.add(orderButtons, 0, 10, 2, 1);
+        GridPane.setHgrow(fieldList, Priority.ALWAYS);
         getDialogPane().setContent(grid);
-        getDialogPane().setPrefWidth(560);
+        getDialogPane().setPrefWidth(590);
 
         setResultConverter(button -> {
             if (button != print) {
                 return null;
             }
-            List<Long> chosen = fieldChecks.entrySet().stream()
-                    .filter(entry -> entry.getValue().isSelected())
-                    .map(Map.Entry::getKey)
+            List<Long> chosen = printFields.stream()
+                    .map(FieldDefinition::id)
+                    .filter(selectedFieldIds::contains)
                     .toList();
             if (chosen.isEmpty()) {
                 UiUtil.warning(owner, "No Fields Selected", "Select at least one field to print.");
@@ -120,6 +176,42 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 UiUtil.applyStyles(newScene, settings);
             }
         });
+    }
+
+    static List<FieldDefinition> printFieldOrder(List<FieldDefinition> fields, PrintOptions initial) {
+        if (initial == null || initial.fieldIds().isEmpty()) {
+            return List.copyOf(fields);
+        }
+
+        Map<Long, FieldDefinition> byId = new LinkedHashMap<>();
+        fields.forEach(field -> byId.put(field.id(), field));
+
+        List<FieldDefinition> ordered = new ArrayList<>(fields.size());
+        Set<Long> added = new HashSet<>();
+        for (Long fieldId : initial.fieldIds()) {
+            FieldDefinition field = byId.get(fieldId);
+            if (field != null && added.add(fieldId)) {
+                ordered.add(field);
+            }
+        }
+        for (FieldDefinition field : fields) {
+            if (added.add(field.id())) {
+                ordered.add(field);
+            }
+        }
+        return List.copyOf(ordered);
+    }
+
+    private static void moveSelectedField(ListView<FieldDefinition> fieldList, int offset) {
+        int from = fieldList.getSelectionModel().getSelectedIndex();
+        int to = from + offset;
+        if (from < 0 || to < 0 || to >= fieldList.getItems().size()) {
+            return;
+        }
+        FieldDefinition field = fieldList.getItems().remove(from);
+        fieldList.getItems().add(to, field);
+        fieldList.getSelectionModel().select(to);
+        fieldList.scrollTo(to);
     }
 
     private static PrintArrangement parseArrangement(String value) {

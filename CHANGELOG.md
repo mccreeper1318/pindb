@@ -4,6 +4,7 @@
 
 ### Added
 - Added a page-by-page print preview using the same generated page layout as the final print job, with page count/navigation and the ability to return to print settings, make changes, and preview again before submitting the job (Issue #140).
+- Added custom print field ordering so selected report fields can be rearranged independently of the database's normal field order, with the configured order carried through preview and final printing (Issue #141).
 
 ### Changed
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
