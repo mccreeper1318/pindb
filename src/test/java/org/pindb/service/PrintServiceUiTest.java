@@ -41,10 +41,16 @@ class PrintServiceUiTest {
     @BeforeAll
     static void startJavaFx() throws Exception {
         CountDownLatch started = new CountDownLatch(1);
-        try {
-            Platform.startup(started::countDown);
-        } catch (IllegalStateException alreadyStarted) {
+        Runnable initialize = () -> {
+            // Individual layout tests close their last Stage. Keep the toolkit
+            // alive so subsequent tests can still submit work to the FX thread.
+            Platform.setImplicitExit(false);
             started.countDown();
+        };
+        try {
+            Platform.startup(initialize);
+        } catch (IllegalStateException alreadyStarted) {
+            Platform.runLater(initialize);
         }
         assertTrue(started.await(10, TimeUnit.SECONDS), "JavaFX toolkit did not start.");
     }
