@@ -47,14 +47,21 @@ class UpdateInstallerTest {
     }
 
     @Test
-    void windowsInstallerUsesShellLaunchWithoutChangingUserIdentity() {
-        List<String> command = UpdateInstaller.windowsInstallerCommand();
-
+    void windowsInstallerWaitsForAuthorizedShutdownAndRechecksChecksum() {
+        List<String> command = WindowsUpdateHandoff.command("powershell.exe");
         assertEquals("powershell.exe", command.getFirst());
         assertTrue(command.contains("-NonInteractive"));
-        assertTrue(command.contains("Start-Process -FilePath $env:PINDB_UPDATE_INSTALLER"));
-        assertFalse(command.stream().anyMatch(value -> value.contains("-Verb RunAs")));
-        assertTrue(command.stream().noneMatch(value -> value.contains("PinDB-0.3.1-windows-x64.exe")));
+        assertTrue(command.contains("-EncodedCommand"));
+        String script = new String(java.util.Base64.getDecoder().decode(command.getLast()),
+                java.nio.charset.StandardCharsets.UTF_16LE);
+        assertEquals(WindowsUpdateHandoff.script(), script);
+        assertTrue(script.indexOf("WaitForExit(120000)") < script.indexOf("Exists($commit)"));
+        assertTrue(script.indexOf("Exists($commit)") < script.indexOf("Get-FileHash"));
+        assertTrue(script.indexOf("Get-FileHash") < script.indexOf("Start-Process -FilePath"));
+        assertTrue(script.contains("-PassThru -Wait -ErrorAction Stop"));
+        assertTrue(script.contains("$installer.ExitCode"));
+        assertFalse(script.contains("-Verb RunAs"));
+        assertFalse(script.contains("PinDB-0.3.1-windows-x64.exe"));
     }
 
     @Test
