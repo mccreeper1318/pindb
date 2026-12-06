@@ -39,7 +39,45 @@ def nativeThreePartVersion = { String numericVersion ->
     return "${major}.${minor}.${build}"
 }
 
-def windowsPackageAppVersion = { nativeThreePartVersion(packageAppVersion) }
+// MSI compares only three numeric components. Reserve a band for each patch,
+// with prereleases below stable and stable hotfixes above it. The new mapping
+// also exceeds previously published Windows metadata for the same version.
+def windowsNativeVersion = { String version ->
+    def parts = version.split('-', 2)
+    def numeric = parts[0].tokenize('.')
+    nativeThreePartVersion(parts[0]) // retain numeric and hotfix validation
+    int major = Integer.parseInt(numeric[0])
+    int minor = Integer.parseInt(numeric[1])
+    int patch = numeric.size() >= 3 ? Integer.parseInt(numeric[2]) : 0
+    int hotfix = numeric.size() == 4 ? Integer.parseInt(numeric[3]) : 0
+    long offset = 900L + hotfix
+    if (parts.length == 2) {
+        if (hotfix != 0) {
+            throw new GradleException("Windows prereleases of hotfix versions are not supported: ${version}")
+        }
+        def suffix = parts[1]
+        if (suffix == 'dev' || suffix ==~ /ci\.\d+/) {
+            offset = 0 // internal builds only; never publish these as releases
+        } else {
+            def match = suffix =~ /^(alpha|beta|rc)\.(\d+)$/
+            if (!match.matches()) {
+                throw new GradleException("Unsupported Windows prerelease version: ${version}")
+            }
+            int sequence = Integer.parseInt(match[0][2])
+            int limit = match[0][1] == 'alpha' ? 99 : 399
+            if (sequence < 1 || sequence > limit) {
+                throw new GradleException("Windows prerelease sequence must be between 1 and ${limit}: ${version}")
+            }
+            offset = (match[0][1] == 'alpha' ? 0 : match[0][1] == 'beta' ? 100 : 500) + sequence
+        }
+    }
+    long build = patch * 1000L + offset
+    if (patch > 64 || build > 65535) {
+        throw new GradleException("Windows native version supports patch components 0–64: ${version}")
+    }
+    return "${major}.${minor}.${build}"
+}
+def windowsPackageAppVersion = { windowsNativeVersion(semanticVersion) }
 // 0.3.2 starts a new Windows installer lineage so legacy custom-location installs
 // are never automatically removed while migrating to the isolated application directory.
 def windowsUpgradeUuid = '333e60e6-ca34-4411-9fce-6b1d6c8ff2c9'
@@ -111,6 +149,35 @@ tasks.register('verifyNativePackageVersionMapping') {
         if (nativeThreePartVersion('0.3.2') != '0.3.200') {
             throw new GradleException('0.3.2 must map above the 0.3.1.x hotfix range.')
         }
+        def expected = [
+            '0.5.0-beta.1': '0.5.101', '0.5.0-beta.2': '0.5.102',
+            '0.5.0-beta.3': '0.5.103', '0.5.0-beta.10': '0.5.110',
+            '0.5.0-rc.1': '0.5.501', '0.5.0': '0.5.900',
+            '0.5.0.1': '0.5.901', '0.5.0.99': '0.5.999',
+            '0.5.1-beta.1': '0.5.1101', '0.5.1': '0.5.1900',
+            '0.3.2-ci.1': '0.3.2000', '0.0.0-dev': '0.0.0'
+        ]
+        expected.each { release, nativeVersion ->
+            if (windowsNativeVersion(release) != nativeVersion) {
+                throw new GradleException("Unexpected Windows native version for ${release}")
+            }
+        }
+        ['0.5.0-beta.0', '0.5.0-beta.400', '0.5.0.1-beta.1', '0.5.65', '0.5.0-unknown.1'].each { release ->
+            boolean rejected = false
+            try { windowsNativeVersion(release) } catch (GradleException ignored) { rejected = true }
+            if (!rejected) throw new GradleException("Invalid Windows version accepted: ${release}")
+        }
+    }
+}
+
+// Used by Windows CI to build installers with the same mapping as releases.
+tasks.register('writeWindowsNativeVersion') {
+    def output = layout.buildDirectory.file('windows-native-version.txt')
+    inputs.property('semanticVersion', semanticVersion)
+    outputs.file(output)
+    doLast {
+        output.get().asFile.parentFile.mkdirs()
+        output.get().asFile.setText(windowsPackageAppVersion(), 'UTF-8')
     }
 }
 
