@@ -57,7 +57,7 @@ public final class UpdateDialog extends Dialog<UpdateDialog.Action> {
         }
         if (packageType == NativePackageType.WINDOWS_EXE) {
             return "PinDB will download and verify the matching " + packageName
-                    + " installer, launch it, then close. Complete the installation and reopen PinDB when it finishes.";
+                    + " installer, close PinDB safely, then launch it. Complete the installation and reopen PinDB when it finishes.";
         }
         return "PinDB will install the matching " + packageName
                 + " package after administrator approval, then close and reopen.";
