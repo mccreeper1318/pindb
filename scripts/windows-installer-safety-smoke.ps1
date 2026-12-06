@@ -19,7 +19,10 @@ if ($mainJars.Count -ne 1) {
 $root = Join-Path $env:RUNNER_TEMP ("pindb-installer-safety-" + [Guid]::NewGuid().ToString("N"))
 $baselineDirectory = Join-Path $root "baseline"
 $upgradeDirectory = Join-Path $root "upgrade"
-New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory | Out-Null
+$nextBetaDirectory = Join-Path $root "next-beta"
+$stableDirectory = Join-Path $root "stable"
+$hotfixDirectory = Join-Path $root "hotfix"
+New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory, $nextBetaDirectory, $stableDirectory, $hotfixDirectory | Out-Null
 
 $documentsDirectory = [Environment]::GetFolderPath("MyDocuments")
 if (-not (Test-Path $documentsDirectory -PathType Container)) {
@@ -98,16 +101,30 @@ function Invoke-Msi {
     }
 }
 
+function Get-NativeVersion {
+    param([string]$Release)
+    & .\gradlew.bat --no-daemon writeWindowsNativeVersion "-PappVersion=$Release" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Native version mapping failed for $Release." }
+    return (Get-Content "build\windows-native-version.txt" -Raw).Trim()
+}
+
 $baselineMsi = $null
 $upgradeMsi = $null
+$stableMsi = $null
+$hotfixMsi = $null
+$nextBetaMsi = $null
 
 try {
     if (Test-Path $appDirectory) {
         throw "Safety smoke test requires a clean application directory, but $appDirectory already exists."
     }
 
-    $baselineMsi = Build-TestMsi -Version "0.3.200" -Destination $baselineDirectory
-    $upgradeMsi = Build-TestMsi -Version "0.3.201" -Destination $upgradeDirectory
+    # Both published beta.1 and beta.2 have the same native baseline.
+    $baselineMsi = Build-TestMsi -Version "0.5.0" -Destination $baselineDirectory
+    $upgradeMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.3") -Destination $upgradeDirectory
+    $nextBetaMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4") -Destination $nextBetaDirectory
+    $stableMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0") -Destination $stableDirectory
+    $hotfixMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0.1") -Destination $hotfixDirectory
 
     Invoke-Msi -Arguments @("/i", $baselineMsi, "/qn", "/norestart")
     Assert-Sentinels
@@ -133,7 +150,21 @@ try {
         throw "PinDB was missing after the upgrade."
     }
 
-    Invoke-Msi -Arguments @("/x", $upgradeMsi, "/qn", "/norestart")
+    foreach ($candidate in @($nextBetaMsi, $stableMsi, $hotfixMsi)) {
+        Invoke-Msi -Arguments @("/i", $candidate, "/qn", "/norestart")
+        Assert-Sentinels
+        if (-not (Test-Path $launcher -PathType Leaf)) {
+            throw "PinDB was missing after upgrade to $candidate."
+        }
+    }
+
+    Invoke-Msi -Arguments @("/i", $stableMsi, "/qn", "/norestart") -ExpectFailure
+    Assert-Sentinels
+    if (-not (Test-Path $launcher -PathType Leaf)) {
+        throw "PinDB was missing after rejected downgrade."
+    }
+
+    Invoke-Msi -Arguments @("/x", $hotfixMsi, "/qn", "/norestart")
     Assert-Sentinels
 
     if (Test-Path $launcher -PathType Leaf) {
@@ -141,6 +172,11 @@ try {
     }
 }
 finally {
+    foreach ($candidate in @($hotfixMsi, $stableMsi, $nextBetaMsi)) {
+        if ($candidate -and (Test-Path $candidate)) {
+            try { Invoke-Msi -Arguments @("/x", $candidate, "/qn", "/norestart") } catch { }
+        }
+    }
     if ($upgradeMsi -and (Test-Path $upgradeMsi)) {
         try { Invoke-Msi -Arguments @("/x", $upgradeMsi, "/qn", "/norestart") } catch { }
     }
