@@ -68,7 +68,7 @@ public final class DatabaseWizard {
         stage.initModality(Modality.WINDOW_MODAL);
         stage.setTitle("Create New PinDB Database");
         stage.getIcons().add(new javafx.scene.image.Image(
-                java.util.Objects.requireNonNull(getClass().getResourceAsStream("/org/pindb/app/icon-64.png"))));
+                java.util.Objects.requireNonNull(getClass().getResourceAsStream("/org/pindb/app/icon.png"))));
 
         stepList.setItems(FXCollections.observableArrayList(
                 "1. Database Details", "2. Fields", "3. Preferences", "4. Review"));
