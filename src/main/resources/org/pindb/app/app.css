@@ -94,3 +94,80 @@
 .markdown-text { -fx-fill: #172033; }
 .step-list .list-cell:selected { -fx-background-color: #168f8b; -fx-text-fill: white; }
 .error-label { -fx-text-fill: #b3261e; }
+
+/* Dropdown palettes are shared by the closed control and its popup scene.
+   Do not rely on Modena's default surface with our theme's label color. */
+.root, .context-menu, .combo-box-popup {
+    -pindb-dropdown-surface: #ffffff;
+    -pindb-dropdown-text: #172033;
+    -pindb-dropdown-muted: #5f6f82;
+    -pindb-dropdown-border: #a9b6c6;
+    -pindb-dropdown-hover: #dce7ef;
+    -pindb-dropdown-selected: #c8dce8;
+    -pindb-dropdown-focus: #087f7b;
+}
+.menu-button, .combo-box {
+    -fx-background-color: -pindb-dropdown-surface;
+    -fx-border-color: -pindb-dropdown-border;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.menu-button:hover, .menu-button:showing, .combo-box:hover, .combo-box:showing {
+    -fx-background-color: -pindb-dropdown-hover;
+}
+.menu-button:focused, .combo-box:focused {
+    -fx-border-color: -pindb-dropdown-focus;
+    -fx-border-width: 1.5;
+}
+.menu-button > .label, .combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.menu-button > .arrow-button, .combo-box > .arrow-button {
+    -fx-background-color: transparent;
+}
+.menu-button > .arrow-button > .arrow, .combo-box > .arrow-button > .arrow {
+    -fx-background-color: -pindb-dropdown-text;
+}
+.context-menu, .combo-box-popup > .list-view {
+    -fx-background-color: -pindb-dropdown-surface;
+    -fx-control-inner-background: -pindb-dropdown-surface;
+    -fx-border-color: -pindb-dropdown-border;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+}
+.context-menu .menu-item, .combo-box-popup .list-cell {
+    -fx-background-color: -pindb-dropdown-surface;
+}
+.context-menu .menu-item .label, .combo-box-popup .list-cell {
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.context-menu .menu-item:hover, .context-menu .menu-item:focused,
+.combo-box-popup .list-cell:filled:hover, .combo-box-popup .list-cell:filled:focused {
+    -fx-background-color: -pindb-dropdown-hover;
+}
+.combo-box-popup .list-view .list-cell:filled:selected,
+.combo-box-popup .list-view .list-cell:filled:selected:hover,
+.combo-box-popup .list-view .list-cell:filled:selected:focused {
+    -fx-background-color: -pindb-dropdown-selected;
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.context-menu .menu-item .arrow, .context-menu .menu-item .check,
+.context-menu .menu-item .radio {
+    -fx-background-color: -pindb-dropdown-text;
+}
+.menu-button:disabled, .combo-box:disabled, .context-menu .menu-item:disabled,
+.combo-box-popup .list-cell:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: -pindb-dropdown-surface;
+}
+.menu-button:disabled > .label, .combo-box:disabled > .list-cell,
+.context-menu .menu-item:disabled .label, .combo-box-popup .list-cell:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -pindb-dropdown-muted;
+}
+.menu-button:disabled > .arrow-button > .arrow,
+.combo-box:disabled > .arrow-button > .arrow {
+    -fx-background-color: -pindb-dropdown-muted;
+}
