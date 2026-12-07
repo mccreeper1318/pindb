@@ -1,6 +1,7 @@
 param(
     [string]$InputDirectory = "build\install\PinDB\lib",
-    [string]$AssociationsFile = "packaging\pindb-file-associations.properties"
+    [string]$AssociationsFile = "build\jpackage\windows\pindb-file-associations.properties",
+    [string]$IconFile = "build\jpackage\windows\PinDB.ico"
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,6 +11,7 @@ $installDirectory = "PinDB-App"
 $appDirectory = Join-Path $env:LOCALAPPDATA $installDirectory
 $inputPath = (Resolve-Path $InputDirectory).Path
 $associationsPath = (Resolve-Path $AssociationsFile).Path
+$iconPath = (Resolve-Path $IconFile).Path
 $resourcesPath = (Resolve-Path "packaging\windows").Path
 $mainJars = @(Get-ChildItem $inputPath -Filter "pindb-*.jar" -File)
 
@@ -46,7 +48,8 @@ function Assert-Sentinels {
 function Build-TestMsi {
     param(
         [Parameter(Mandatory = $true)][string]$Version,
-        [Parameter(Mandatory = $true)][string]$Destination
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [switch]$LegacyIcon
     )
 
     $jpackageArgs = @(
@@ -70,6 +73,7 @@ function Build-TestMsi {
         "--java-options", "-Dprism.order=es2,sw"
     )
 
+    if (-not $LegacyIcon) { $jpackageArgs += @("--icon", $iconPath) }
     & jpackage @jpackageArgs
     if ($LASTEXITCODE -ne 0) {
         throw "jpackage failed while building Windows installer safety MSI version $Version."
@@ -109,6 +113,44 @@ function Invoke-Msi {
     }
 }
 
+# Verify the installed executable contains the new icon rather than Java's
+# default. Compare the extracted icon to the matching source ICO frame.
+function Assert-LauncherIcon {
+    param([string]$Launcher)
+    Add-Type -AssemblyName System.Drawing
+    $actual = [System.Drawing.Icon]::ExtractAssociatedIcon($Launcher)
+    if ($null -eq $actual) { throw "PinDB launcher has no associated icon." }
+    $expected = $null
+    $actualBitmap = $null
+    $expectedBitmap = $null
+    try {
+        $expected = [System.Drawing.Icon]::new($iconPath, $actual.Width, $actual.Height)
+        $actualBitmap = $actual.ToBitmap()
+        $expectedBitmap = $expected.ToBitmap()
+        $samples = 0
+        $difference = 0.0
+        for ($y = 0; $y -lt $actualBitmap.Height; $y++) {
+            for ($x = 0; $x -lt $actualBitmap.Width; $x++) {
+                $a = $actualBitmap.GetPixel($x, $y)
+                $e = $expectedBitmap.GetPixel($x, $y)
+                if ($e.A -ge 200) {
+                    $samples++
+                    $difference += [Math]::Abs([int]$a.R - [int]$e.R) + [Math]::Abs([int]$a.G - [int]$e.G) + [Math]::Abs([int]$a.B - [int]$e.B)
+                }
+            }
+        }
+        if ($samples -eq 0 -or ($difference / (3 * $samples)) -gt 35) {
+            throw "Installed PinDB launcher icon does not match the shared artwork."
+        }
+        Write-Host "Verified installed PinDB launcher icon ($($actual.Width)x$($actual.Height))."
+    } finally {
+        if ($actualBitmap) { $actualBitmap.Dispose() }
+        if ($expectedBitmap) { $expectedBitmap.Dispose() }
+        if ($expected) { $expected.Dispose() }
+        $actual.Dispose()
+    }
+}
+
 function Get-NativeVersion {
     param([string]$Release)
     & .\gradlew.bat --no-daemon writeWindowsNativeVersion "-PappVersion=$Release" | Out-Host
@@ -128,7 +170,7 @@ try {
     }
 
     # Both published beta.1 and beta.2 have the same native baseline.
-    $baselineMsi = Build-TestMsi -Version "0.5.0" -Destination $baselineDirectory
+    $baselineMsi = Build-TestMsi -Version "0.5.0" -Destination $baselineDirectory -LegacyIcon
     $upgradeMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.3") -Destination $upgradeDirectory
     $nextBetaMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4") -Destination $nextBetaDirectory
     $stableMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0") -Destination $stableDirectory
@@ -158,12 +200,14 @@ try {
         throw "PinDB was missing after the upgrade."
     }
 
+    Assert-LauncherIcon $launcher
     foreach ($candidate in @($nextBetaMsi, $stableMsi, $hotfixMsi)) {
         Invoke-Msi -Arguments @("/i", $candidate, "/qn", "/norestart")
         Assert-Sentinels
         if (-not (Test-Path $launcher -PathType Leaf)) {
             throw "PinDB was missing after upgrade to $candidate."
         }
+        Assert-LauncherIcon $launcher
     }
 
     Invoke-Msi -Arguments @("/i", $stableMsi, "/qn", "/norestart") -ExpectFailure

@@ -19,6 +19,8 @@ class WindowsInstallerSafetyRegressionTest {
                 .findFirst()
                 .orElseThrow();
 
+        assertTrue(packageCommand.contains("'--icon', windowsIconFile.get().asFile.absolutePath"));
+        assertTrue(build.contains("def associations = windowsAssociationsFile.get().asFile"));
         assertTrue(packageCommand.contains("'--win-per-user-install'"));
         assertTrue(packageCommand.contains("'--install-dir', 'PinDB-App'"));
         assertFalse(packageCommand.contains("'--win-dir-chooser'"));

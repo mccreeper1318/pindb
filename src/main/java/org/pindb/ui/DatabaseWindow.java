@@ -109,7 +109,7 @@ public final class DatabaseWindow implements AutoCloseable {
 
         stage.setTitle(info.name() + " — PinDB");
         stage.getIcons().add(new Image(Objects.requireNonNull(
-                getClass().getResourceAsStream("/org/pindb/app/icon-64.png"))));
+                getClass().getResourceAsStream("/org/pindb/app/icon.png"))));
 
         InWindowMenuBar menus = menuBar();
         BorderPane workspace = new BorderPane();

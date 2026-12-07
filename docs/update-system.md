@@ -76,7 +76,7 @@ Starting with 0.3.2, the Windows application is isolated in the dedicated `%LOCA
 
 0.3.2 also begins a new Windows installer upgrade lineage. This intentionally prevents the 0.3.2 installer from automatically uninstalling legacy PinDB installations that may have been placed directly inside a general-purpose folder such as Documents. After 0.3.2 is installed and verified, legacy application files should be cleaned up only after backing up user data and confirming exactly which directory belonged to the old installation. Do not run a legacy uninstaller against a directory that also contains user files.
 
-The installer provides Start Menu integration, registers `.pindb` files, and can offer a desktop shortcut.
+The installer provides Start Menu integration, registers `.pindb` files, and can offer a desktop shortcut. Starting with 0.5.0-beta.3, Windows launchers and file associations use a multi-resolution ICO generated from the shared PinDB website artwork. If an existing shortcut still shows the previous icon after a successful upgrade, Windows may be displaying a cached icon; reopen PinDB and recreate the shortcut from the installed launcher if necessary.
 
 For an in-application Windows update, PinDB downloads the matching `.exe`, requires and verifies its SHA-256 checksum, prepares a same-user PowerShell handoff, closes database windows safely, and exits. The handoff waits for the original process to exit, checks authorization and verifies the installer SHA-256 again before launching it. Complete the installation and reopen PinDB manually. Handoff failures and installer exit codes are recorded under `%LOCALAPPDATA%\\PinDB\\State\\windows-update-<unique>\\handoff.log`.
 

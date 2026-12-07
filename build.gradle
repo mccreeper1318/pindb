@@ -93,7 +93,10 @@ def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
 def javafxPlatform = osName.contains('linux') ? (osArch.contains('aarch64') || osArch.contains('arm64') ? 'linux-aarch64' : 'linux') : osName.contains('mac') ? (osArch.contains('aarch64') || osArch.contains('arm64') ? 'mac-aarch64' : 'mac') : 'win'
 def macReleaseArchitecture = (osArch == 'aarch64' || osArch == 'arm64') ? 'arm64' : (osArch == 'x86_64' || osArch == 'amd64' || osArch == 'x64') ? 'x64' : null
 def macPackageIdentifier = 'org.pindb.PinDB'
-def macSourceIcon = file('src/main/resources/org/pindb/app/icon.png')
+def sharedIcon = file('src/main/resources/org/pindb/app/icon.png')
+def windowsIconFile = layout.buildDirectory.file('jpackage/windows/PinDB.ico')
+def windowsAssociationsFile = layout.buildDirectory.file('jpackage/windows/pindb-file-associations.properties')
+def macSourceIcon = sharedIcon
 def macResourceScript = file('packaging/macos/prepare-resources.sh')
 def macIconFile = layout.buildDirectory.file('jpackage/macos/PinDB.icns')
 def macDocumentIconFile = layout.buildDirectory.file('jpackage/macos/PinDBDocument.icns')
@@ -183,7 +186,7 @@ tasks.register('writeWindowsNativeVersion') {
 
 test {
     useJUnitPlatform()
-    dependsOn tasks.named('verifyNativePackageVersionMapping'), 'verifyWindowsInstallerSafety'
+    dependsOn tasks.named('verifyNativePackageVersionMapping'), 'verifyWindowsInstallerSafety', 'prepareWindowsResources'
     // JavaFX can only start once per JVM. When UI-only tests are explicitly enabled,
     // isolate test classes so each class owns a fresh toolkit lifecycle.
     if (System.getenv('PINDB_RUN_JAVAFX_TESTS') == 'true') {
@@ -235,19 +238,93 @@ tasks.register('packageRpm', org.gradle.api.tasks.Exec) {
     commandLine 'jpackage', '--type', 'rpm', '--dest', packagesDir.absolutePath, '--input', inputDir.absolutePath, '--name', 'PinDB', '--app-version', packageAppVersion, '--linux-app-release', rpmAppRelease, '--vendor', 'PinDB Project', '--description', 'A flexible personal database application.', '--main-jar', packagedMainJar, '--main-class', application.mainClass.get(), '--add-launcher', "pindb-update-helper=${updaterLauncherProperties.get().asFile.absolutePath}", '--icon', iconFile.absolutePath, '--install-dir', '/opt/pindb', '--linux-package-name', 'pindb', '--linux-menu-group', 'Office', '--linux-app-category', 'Office', '--linux-shortcut', '--resource-dir', rpmResources.absolutePath, '--file-associations', associations.absolutePath, '--java-options', '-Dfile.encoding=UTF-8', '--java-options', '-Dprism.order=es2,sw'
 }
 
+// Generate a standard, multi-resolution Windows icon from the same PNG used
+// in the application, Linux packages and macOS iconset. No native tools or
+// additional dependencies are needed, and verification can run on every OS.
+tasks.register('prepareWindowsResources') {
+    group = 'distribution'
+    description = 'Generates a multi-resolution Windows ICO and file association metadata.'
+    inputs.file(sharedIcon)
+    inputs.file(file('packaging/pindb-file-associations.properties'))
+    outputs.file(windowsIconFile)
+    outputs.file(windowsAssociationsFile)
+    doLast {
+        def source = javax.imageio.ImageIO.read(sharedIcon)
+        if (source == null || source.width != source.height || source.width < 256) {
+            throw new GradleException('The shared PinDB icon must be a square PNG of at least 256 pixels.')
+        }
+        def sizes = [16, 24, 32, 48, 64, 128, 256]
+        def frames = sizes.collect { size ->
+            def image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def graphics = image.createGraphics()
+            try {
+                graphics.setComposite(java.awt.AlphaComposite.Src)
+                graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                graphics.drawImage(source, 0, 0, size, size, null)
+            } finally {
+                graphics.dispose()
+            }
+            // A 32-bit DIB with an alpha channel and a 1-bit AND transparency
+            // mask is accepted by Windows resource editors and shell icon loaders.
+            int maskStride = ((size + 31).intdiv(32)) * 4
+            int pixelBytes = size * size * 4
+            def dib = java.nio.ByteBuffer.allocate(40 + pixelBytes + maskStride * size)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            dib.putInt(40).putInt(size).putInt(size * 2)
+            dib.putShort((short) 1).putShort((short) 32)
+            dib.putInt(0).putInt(pixelBytes).putInt(0).putInt(0).putInt(0).putInt(0)
+            for (int y = size - 1; y >= 0; y--) {
+                for (int x = 0; x < size; x++) {
+                    dib.putInt(image.getRGB(x, y))
+                }
+            }
+            for (int y = size - 1; y >= 0; y--) {
+                byte[] mask = new byte[maskStride]
+                for (int x = 0; x < size; x++) {
+                    if ((image.getRGB(x, y) >>> 24) == 0) {
+                        mask[x.intdiv(8)] = (byte) (mask[x.intdiv(8)] | (0x80 >>> (x % 8)))
+                    }
+                }
+                dib.put(mask)
+            }
+            dib.array()
+        }
+        int headerSize = 6 + sizes.size() * 16
+        def ico = java.nio.ByteBuffer.allocate(headerSize + frames.sum { it.length } as int)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        ico.putShort((short) 0).putShort((short) 1).putShort((short) sizes.size())
+        int offset = headerSize
+        sizes.eachWithIndex { size, index ->
+            ico.put((byte) (size == 256 ? 0 : size)).put((byte) (size == 256 ? 0 : size))
+            ico.put((byte) 0).put((byte) 0).putShort((short) 1).putShort((short) 32)
+            ico.putInt(frames[index].length).putInt(offset)
+            offset += frames[index].length
+        }
+        frames.each { ico.put(it) }
+        File target = windowsIconFile.get().asFile
+        target.parentFile.mkdirs()
+        target.bytes = ico.array()
+
+        def associations = new Properties()
+        file('packaging/pindb-file-associations.properties').withInputStream { associations.load(it) }
+        associations.setProperty('icon', target.absolutePath.replace('\\', '/'))
+        windowsAssociationsFile.get().asFile.withOutputStream { associations.store(it, 'Generated Windows file associations') }
+    }
+}
+
 tasks.register('packageWindows', org.gradle.api.tasks.Exec) {
     group = 'distribution'; description = 'Builds a self-contained per-user Windows EXE installer with jpackage.'
-    dependsOn tasks.installDist
+    dependsOn tasks.installDist, tasks.prepareWindowsResources
     def packagesDir = layout.buildDirectory.dir('packages').get().asFile
     def inputDir = layout.buildDirectory.dir('install/PinDB/lib').get().asFile
-    def associations = file('packaging/pindb-file-associations.properties')
+    def associations = windowsAssociationsFile.get().asFile
     doFirst {
         if (!osName.contains('windows')) {
             throw new GradleException("packageWindows must run on Windows; detected os.name=${System.getProperty('os.name')}")
         }
         preparePackageDirectory(packagesDir, '.exe')
     }
-    commandLine 'jpackage', '--type', 'exe', '--dest', packagesDir.absolutePath, '--input', inputDir.absolutePath, '--name', 'PinDB', '--app-version', windowsPackageAppVersion(), '--vendor', 'PinDB Project', '--description', 'A flexible personal database application.', '--main-jar', packagedMainJar, '--main-class', application.mainClass.get(), '--win-per-user-install', '--install-dir', 'PinDB-App', '--win-upgrade-uuid', windowsUpgradeUuid, '--resource-dir', file('packaging/windows').absolutePath, '--win-menu', '--win-menu-group', 'PinDB', '--win-shortcut-prompt', '--file-associations', associations.absolutePath, '--java-options', '-Dfile.encoding=UTF-8', '--java-options', '-Dprism.order=es2,sw', '--verbose'
+    commandLine 'jpackage', '--type', 'exe', '--dest', packagesDir.absolutePath, '--input', inputDir.absolutePath, '--name', 'PinDB', '--app-version', windowsPackageAppVersion(), '--vendor', 'PinDB Project', '--description', 'A flexible personal database application.', '--main-jar', packagedMainJar, '--main-class', application.mainClass.get(), '--icon', windowsIconFile.get().asFile.absolutePath, '--win-per-user-install', '--install-dir', 'PinDB-App', '--win-upgrade-uuid', windowsUpgradeUuid, '--resource-dir', file('packaging/windows').absolutePath, '--win-menu', '--win-menu-group', 'PinDB', '--win-shortcut-prompt', '--file-associations', associations.absolutePath, '--java-options', '-Dfile.encoding=UTF-8', '--java-options', '-Dprism.order=es2,sw', '--verbose'
 }
 
 tasks.register('verifyWindowsInstallerSafety') {
