@@ -10,6 +10,7 @@ $installDirectory = "PinDB-App"
 $appDirectory = Join-Path $env:LOCALAPPDATA $installDirectory
 $inputPath = (Resolve-Path $InputDirectory).Path
 $associationsPath = (Resolve-Path $AssociationsFile).Path
+$resourcesPath = (Resolve-Path "packaging\windows").Path
 $mainJars = @(Get-ChildItem $inputPath -Filter "pindb-*.jar" -File)
 
 if ($mainJars.Count -ne 1) {
@@ -61,6 +62,7 @@ function Build-TestMsi {
         "--win-per-user-install",
         "--install-dir", $installDirectory,
         "--win-upgrade-uuid", $upgradeUuid,
+        "--resource-dir", $resourcesPath,
         "--win-menu",
         "--win-menu-group", "PinDB",
         "--file-associations", $associationsPath,
@@ -86,17 +88,23 @@ function Invoke-Msi {
         [switch]$ExpectFailure
     )
 
-    $process = Start-Process -FilePath "msiexec.exe" -ArgumentList $Arguments -Wait -PassThru
+    $log = Join-Path $root ("msi-" + [Guid]::NewGuid().ToString("N") + ".log")
+    Write-Host "MSI: $($Arguments -join ' ')"
+    # Start-Process joins ArgumentList into one string, so quote paths explicitly.
+    $quoted = @($Arguments | ForEach-Object { if ($_ -match '\s') { '"'+ $_ +'"' } else { $_ } })
+    $process = Start-Process -FilePath "msiexec.exe" -ArgumentList ($quoted + @('/l*v', ('"' + $log + '"'))) -Wait -PassThru
+    Write-Host "MSI exit code: $($process.ExitCode)"
     $success = $process.ExitCode -eq 0 -or $process.ExitCode -eq 3010
 
     if ($ExpectFailure) {
         if ($success) {
-            throw "Expected Windows Installer to reject the deliberately invalid upgrade package."
+            throw "Expected Windows Installer to reject: $($Arguments -join ' ')"
         }
         return
     }
 
     if (-not $success) {
+        if (Test-Path $log) { Get-Content $log -Tail 80 | Out-Host }
         throw "Windows Installer exited with code $($process.ExitCode): $($Arguments -join ' ')"
     }
 }
