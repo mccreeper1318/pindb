@@ -135,6 +135,10 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: fedora:45
+    # The runner sets HOME=/github/home, while Java's user.home can be /root.
+    # Keep Gradle and setup-java's dependency and wrapper caches together.
+    env:
+      GRADLE_USER_HOME: /github/home/.gradle
 
     steps:
       - name: Install Fedora build tools
@@ -158,6 +162,7 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: gradle
+          cache-path: ${{ env.GRADLE_USER_HOME }}/caches
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
@@ -196,6 +201,15 @@ jobs:
 
       - name: Run verification and build candidate RPM package
         run: ./gradlew --no-daemon --init-script /tmp/ci-maven-mirror.gradle clean check packageRpm -PappVersion="0.3.2-ci.2"
+
+      - name: Verify Fedora Gradle cache contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GRADLE_USER_HOME" = "$HOME/.gradle"
+          test -n "$(find "$GRADLE_USER_HOME/caches/modules-2/files-2.1" -type f -name '*.jar' -print -quit)"
+          test -n "$(find "$GRADLE_USER_HOME/wrapper/dists" -type f -path '*/bin/gradle' -print -quit)"
+          echo "Verified Gradle dependency and wrapper caches in $GRADLE_USER_HOME"
 
       - name: Verify RPM metadata and desktop integration
         shell: bash
