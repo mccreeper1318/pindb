@@ -290,10 +290,11 @@ class PrintServiceUiTest {
                             stage.close();
                         }
                     });
-                    assertEquals(PrintPreviewDialog.Result.PRINT, preview.showAndWait());
+                    PrintPreviewDialog.Result result = preview.showAndWait();
                     if (previewFailure.get() != null) {
                         throw new AssertionError("Preview navigation failed", previewFailure.get());
                     }
+                    assertEquals(PrintPreviewDialog.Result.PRINT, result);
 
                     for (Node page : pages) {
                         PrintService.withPageLayout(page, area, printable -> {
@@ -323,6 +324,48 @@ class PrintServiceUiTest {
                     assertEquals(0, first.getLayoutX(), 0.001);
                     assertEquals(0, first.getLayoutY(), 0.001);
                 }
+            }
+        });
+    }
+
+    @Test
+    void immediatePrintAndBackToSettingsLeaveUnvisitedPagesDetached() throws Exception {
+        runOnFxThread(() -> {
+            PrintService.PrintArea area = new PrintService.PrintArea(504, 684);
+            List<Node> pages = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                BorderPane page = new BorderPane(new Label("Test page " + (i + 1)));
+                page.setMinSize(area.width(), area.height());
+                page.setPrefSize(area.width(), area.height());
+                page.setMaxSize(area.width(), area.height());
+                page.setStyle("-fx-background-color: white;");
+                pages.add(page);
+            }
+            for (String action : List.of("Back to Settings", "Print")) {
+                PrintPreviewDialog preview = PrintService.previewDialog(null, "Immediate test", pages, area);
+                Platform.runLater(() -> {
+                    Stage stage = (Stage) Window.getWindows().stream()
+                            .filter(window -> window instanceof Stage candidate
+                                    && candidate.getTitle().equals("Print Preview — Immediate test"))
+                            .findFirst().orElseThrow();
+                    try {
+                        button(stage, action).fire();
+                    } finally {
+                        if (stage.isShowing()) {
+                            stage.close();
+                        }
+                    }
+                });
+                assertEquals(action.equals("Print") ? PrintPreviewDialog.Result.PRINT
+                        : PrintPreviewDialog.Result.BACK_TO_SETTINGS, preview.showAndWait());
+                for (Node page : pages) {
+                    assertNull(page.getParent());
+                    assertNull(page.getScene());
+                    assertEquals(0, page.getLayoutX(), 0.001);
+                    assertEquals(0, page.getLayoutY(), 0.001);
+                }
+                assertEquals(0, ((BorderPane) pages.getLast()).getWidth(), 0.001,
+                        "Unvisited pages should not be rendered in the preview.");
             }
         });
     }
