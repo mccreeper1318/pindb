@@ -32,7 +32,6 @@
 .in-window-menu-popup { -fx-background-color: #1f2937; -fx-border-color: #405068; }
 .in-window-menu-item-text { -fx-text-fill: #e5edf5; }
 .in-window-menu-accelerator { -fx-text-fill: #a9b6c6; }
-.in-window-menu-item:hover .label, .in-window-menu-item:focused .label { -fx-text-fill: white; }
 .dialog-pane { -fx-background-color: #111827; }
 .dialog-pane > .header-panel { -fx-background-color: #111827; }
 .dialog-pane > .header-panel .label { -fx-text-fill: #e5edf5; }
