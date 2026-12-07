@@ -22,7 +22,7 @@ public final class AboutDialog extends Dialog<Void> {
         setHeaderText(null);
         getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         ImageView icon = new ImageView(new Image(Objects.requireNonNull(
-                getClass().getResourceAsStream("/org/pindb/app/icon-128.png"))));
+                getClass().getResourceAsStream("/org/pindb/app/icon.png"))));
         icon.setFitWidth(96);
         icon.setFitHeight(96);
         Label title = UiUtil.title("PinDB " + AppVersion.VERSION);
