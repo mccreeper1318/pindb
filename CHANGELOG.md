@@ -12,6 +12,7 @@
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
 ### Fixed
+- Fixed Fedora CI and release Gradle cache path mismatches so dependency and wrapper caches are saved from the actual build directory (Issue #201).
 - Fixed generic Java icons on Windows launchers and shortcuts by packaging a multi-resolution native PinDB ICO and matching file association icon (Issue #204).
 - Fixed unreadable dropdown labels and menu items by applying consistent light and dark theme colors to closed controls, popup menus, and focused, selected and disabled states (Issue #203).
 - Fixed Windows prerelease installer version collisions and deferred verified installer execution until PinDB has safely exited, with installer failure diagnostics (Issue #202).
