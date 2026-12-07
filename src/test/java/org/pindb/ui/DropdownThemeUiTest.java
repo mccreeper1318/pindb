@@ -14,6 +14,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.skin.ComboBoxListViewSkin;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -119,8 +120,7 @@ class DropdownThemeUiTest {
                         menu.hide();
                     }
 
-                    combo.applyCss();
-                    ListCell<?> display = (ListCell<?>) combo.lookup(".list-cell");
+                    ListCell<?> display = displayCell(combo);
                     assertEquals(foreground, display.getTextFill());
                     assertContrast(display.getTextFill(), background(combo));
                     combo.show();
@@ -171,7 +171,7 @@ class DropdownThemeUiTest {
                         applyTheme(dialog.getDialogPane().getScene(), dark);
                         dialog.getDialogPane().applyCss();
                         dialog.getDialogPane().layout();
-                        ListCell<?> display = (ListCell<?>) combo.lookup(".list-cell");
+                        ListCell<?> display = displayCell(combo);
                         assertContrast(display.getTextFill(), background(combo));
                         combo.show();
                         try {
@@ -195,7 +195,8 @@ class DropdownThemeUiTest {
                         Region popup = visiblePopup(".context-menu", stage);
                         Label label = findLabel(popup, "Edit entry");
                         assertEquals(Color.web(dark ? "#e5edf5" : "#172033"), label.getTextFill());
-                        assertContrast(label.getTextFill(), background(popup));
+                        // The ContextMenu CSS bridge is not the painted surface.
+                        assertContrast(label.getTextFill(), background(ancestorRegion(label, "menu-item")));
                     } finally {
                         context.hide();
                     }
@@ -255,6 +256,19 @@ class DropdownThemeUiTest {
             }
         }
         throw new AssertionError("No ancestor with style class " + styleClass);
+    }
+
+    private static ListCell<?> displayCell(ComboBox<?> combo) {
+        // Lookup can find a measurement cell instead of the skin's actual
+        // button cell. Resolve the display node through the public skin API.
+        combo.getScene().getRoot().applyCss();
+        combo.getScene().getRoot().layout();
+        ComboBoxListViewSkin<?> skin = assertInstanceOf(ComboBoxListViewSkin.class, combo.getSkin());
+        ListCell<?> cell = assertInstanceOf(ListCell.class, skin.getDisplayNode());
+        assertEquals(combo.getValue(), cell.getItem(), "Test the visible selected value");
+        assertNotNull(cell.getParent(), "Display cell must be attached to the control");
+        cell.applyCss();
+        return cell;
     }
 
     private static String stylesheet(String name) {
