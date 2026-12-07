@@ -49,6 +49,9 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(script.contains("$installDirectory = \"PinDB-App\""));
         assertTrue(script.contains("A failed upgrade attempt removed the existing PinDB installation."));
         assertTrue(script.contains("Documents sentinel was removed."));
+        assertTrue(script.contains("\"--resource-dir\", $resourcesPath"));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.3\""));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0.1\""));
     }
 
     @Test
