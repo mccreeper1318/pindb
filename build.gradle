@@ -56,7 +56,7 @@ def windowsNativeVersion = { String version ->
             throw new GradleException("Windows prereleases of hotfix versions are not supported: ${version}")
         }
         def suffix = parts[1]
-        if (suffix == 'dev' || suffix ==~ /ci\.\d+/) {
+        if (suffix == 'dev' || suffix == 'ci' || suffix ==~ /ci\.\d+/) {
             offset = 0 // internal builds only; never publish these as releases
         } else {
             def match = suffix =~ /^(alpha|beta|rc)\.(\d+)$/
@@ -155,7 +155,7 @@ tasks.register('verifyNativePackageVersionMapping') {
             '0.5.0-rc.1': '0.5.501', '0.5.0': '0.5.900',
             '0.5.0.1': '0.5.901', '0.5.0.99': '0.5.999',
             '0.5.1-beta.1': '0.5.1101', '0.5.1': '0.5.1900',
-            '0.3.2-ci.1': '0.3.2000', '0.0.0-dev': '0.0.0'
+            '0.3.2-ci.1': '0.3.2000', '0.0.0-ci': '0.0.0', '0.0.0-dev': '0.0.0'
         ]
         expected.each { release, nativeVersion ->
             if (windowsNativeVersion(release) != nativeVersion) {
@@ -247,7 +247,7 @@ tasks.register('packageWindows', org.gradle.api.tasks.Exec) {
         }
         preparePackageDirectory(packagesDir, '.exe')
     }
-    commandLine 'jpackage', '--type', 'exe', '--dest', packagesDir.absolutePath, '--input', inputDir.absolutePath, '--name', 'PinDB', '--app-version', windowsPackageAppVersion(), '--vendor', 'PinDB Project', '--description', 'A flexible personal database application.', '--main-jar', packagedMainJar, '--main-class', application.mainClass.get(), '--win-per-user-install', '--install-dir', 'PinDB-App', '--win-upgrade-uuid', windowsUpgradeUuid, '--win-menu', '--win-menu-group', 'PinDB', '--win-shortcut-prompt', '--file-associations', associations.absolutePath, '--java-options', '-Dfile.encoding=UTF-8', '--java-options', '-Dprism.order=es2,sw', '--verbose'
+    commandLine 'jpackage', '--type', 'exe', '--dest', packagesDir.absolutePath, '--input', inputDir.absolutePath, '--name', 'PinDB', '--app-version', windowsPackageAppVersion(), '--vendor', 'PinDB Project', '--description', 'A flexible personal database application.', '--main-jar', packagedMainJar, '--main-class', application.mainClass.get(), '--win-per-user-install', '--install-dir', 'PinDB-App', '--win-upgrade-uuid', windowsUpgradeUuid, '--resource-dir', file('packaging/windows').absolutePath, '--win-menu', '--win-menu-group', 'PinDB', '--win-shortcut-prompt', '--file-associations', associations.absolutePath, '--java-options', '-Dfile.encoding=UTF-8', '--java-options', '-Dprism.order=es2,sw', '--verbose'
 }
 
 tasks.register('verifyWindowsInstallerSafety') {
