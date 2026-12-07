@@ -104,6 +104,26 @@ class CiHardeningRegressionTest {
     }
 
     @Test
+    void fedoraCiAndReleaseUseTheSameGradleHomeForBuildAndCache() throws Exception {
+        for (String path : List.of(".github/workflows/ci.yml", ".github/workflows/release.yml")) {
+            String workflow = workflow(path);
+            String jobName = path.endsWith("/ci.yml") ? "  test-and-package-rpm:" : "  build-rpm:";
+            int start = workflow.indexOf(jobName);
+            assertTrue(start >= 0, path);
+            String rpm = workflow.substring(start).split("\\n  [a-zA-Z0-9_-]+:", 2)[0];
+
+            assertTrue(rpm.contains("GRADLE_USER_HOME: /github/home/.gradle"), path);
+            assertTrue(rpm.contains("cache: gradle"), path);
+            assertTrue(rpm.contains("cache-path: ${{ env.GRADLE_USER_HOME }}/caches"), path);
+            assertTrue(rpm.contains("Verify Fedora Gradle cache contents"), path);
+            assertTrue(rpm.contains("caches/modules-2/files-2.1"), path);
+            assertTrue(rpm.contains("wrapper/dists"), path);
+            assertTrue(rpm.indexOf("Verify Fedora Gradle cache contents") > rpm.indexOf("packageRpm"), path);
+            assertTrue(rpm.indexOf("GRADLE_USER_HOME:") < rpm.indexOf("    steps:"), path);
+        }
+    }
+
+    @Test
     void highRiskBackupAndInstallerRegressionsRemainCovered() throws Exception {
         String databaseTests = Files.readString(Path.of(
                 "src/test/java/org/pindb/db/DatabaseServiceTest.java"));
