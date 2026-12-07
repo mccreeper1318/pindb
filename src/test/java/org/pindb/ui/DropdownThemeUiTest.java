@@ -14,7 +14,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.SkinBase;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -106,11 +105,7 @@ class DropdownThemeUiTest {
                     try {
                         Region popup = visiblePopup(".context-menu", stage);
                         Label item = findLabel(popup, "Open view");
-                        Region row = (Region) item.getParent();
-                        while (row != popup && !row.getStyleClass().contains("menu-item")) {
-                            row = (Region) row.getParent();
-                        }
-                        assertTrue(row.getStyleClass().contains("menu-item"));
+                        Region row = ancestorRegion(item, "menu-item");
                         assertEquals(foreground, item.getTextFill());
                         assertContrast(item.getTextFill(), background(row));
                         row.pseudoClassStateChanged(FOCUSED, true);
@@ -209,6 +204,57 @@ class DropdownThemeUiTest {
                 stage.close();
             }
         });
+    }
+
+    @Test
+    void inWindowMenusKeepReadableFocusedAndDisabledLabels() throws Exception {
+        runOnFxThread(() -> {
+            javafx.scene.control.Menu file = new javafx.scene.control.Menu("File");
+            MenuItem enabled = new MenuItem("New Entry");
+            MenuItem disabled = new MenuItem("Unavailable");
+            disabled.setDisable(true);
+            file.getItems().addAll(enabled, disabled);
+            InWindowMenuBar menuBar = new InWindowMenuBar(file);
+            javafx.scene.layout.StackPane root = new javafx.scene.layout.StackPane(menuBar.bar(), menuBar.overlay());
+            Scene scene = new Scene(root, 640, 480);
+            menuBar.attach(root, scene);
+            Stage stage = new Stage();
+            try {
+                stage.setScene(scene);
+                stage.show();
+                for (boolean dark : new boolean[]{false, true}) {
+                    applyTheme(scene, dark);
+                    root.applyCss();
+                    root.layout();
+                    javafx.scene.control.Button title = (javafx.scene.control.Button)
+                            ((javafx.scene.layout.HBox) menuBar.bar()).getChildren().getFirst();
+                    title.fire();
+                    root.applyCss();
+                    root.layout();
+                    Region popup = (Region) root.lookup(".in-window-menu-popup");
+                    assertNotNull(popup);
+                    Label label = findLabel(popup, "New Entry");
+                    Region row = ancestorRegion(label, "in-window-menu-item");
+                    row.pseudoClassStateChanged(FOCUSED, true);
+                    root.applyCss();
+                    assertContrast(label.getTextFill(), background(row));
+                    Label unavailable = findLabel(popup, "Unavailable");
+                    assertContrast(unavailable.getTextFill(), background(popup));
+                    title.fire();
+                }
+            } finally {
+                stage.close();
+            }
+        });
+    }
+
+    private static Region ancestorRegion(Node child, String styleClass) {
+        for (Node node = child; node != null; node = node.getParent()) {
+            if (node instanceof Region region && region.getStyleClass().contains(styleClass)) {
+                return region;
+            }
+        }
+        throw new AssertionError("No ancestor with style class " + styleClass);
     }
 
     private static String stylesheet(String name) {
