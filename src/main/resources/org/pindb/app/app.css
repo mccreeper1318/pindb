@@ -115,6 +115,9 @@
     -pindb-dropdown-focus: #087f7b;
 }
 .menu-button, .combo-box {
+    /* The default ComboBox skin can derive text from these Modena colors. */
+    -fx-text-base-color: -pindb-dropdown-text;
+    -fx-text-inner-color: -pindb-dropdown-text;
     -fx-background-color: -pindb-dropdown-surface;
     -fx-border-color: -pindb-dropdown-border;
     -fx-background-radius: 7;
@@ -128,9 +131,11 @@
     -fx-border-color: -pindb-dropdown-focus;
     -fx-border-width: 1;
 }
-.menu-button > .label, .combo-box > .list-cell {
+.menu-button > .label, .combo-box > .list-cell, .combo-box > .cell {
     -fx-background-color: transparent;
     -fx-text-fill: -pindb-dropdown-text;
+    -fx-text-base-color: -pindb-dropdown-text;
+    -fx-text-inner-color: -pindb-dropdown-text;
 }
 .menu-button > .arrow-button, .combo-box > .arrow-button {
     -fx-background-color: transparent;
