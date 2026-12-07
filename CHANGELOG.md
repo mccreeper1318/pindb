@@ -8,6 +8,7 @@
 - Added configurable relative column widths for printed column reports, automatically scaled to the available printable width with minimum-width protection, consistent wrapping, and matching preview/final output (Issue #142).
 
 ### Changed
+- Refreshed PinDB application, launcher, and database file icons across Windows, macOS and Linux using the current website artwork (Issue #205).
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
 ### Fixed
