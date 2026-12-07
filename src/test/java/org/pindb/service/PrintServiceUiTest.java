@@ -370,6 +370,33 @@ class PrintServiceUiTest {
         });
     }
 
+    @Test
+    void fallbackSnapshotIncludesBothOppositePrintableCornersAfterOffset() throws Exception {
+        runOnFxThread(() -> {
+            PrintService.PrintArea area = new PrintService.PrintArea(504, 684);
+            javafx.scene.layout.Pane page = new javafx.scene.layout.Pane();
+            page.setStyle("-fx-background-color: white;");
+            page.setPrefSize(area.width(), area.height());
+            javafx.scene.shape.Rectangle first = new javafx.scene.shape.Rectangle(2, 2, 10, 10);
+            first.setFill(javafx.scene.paint.Color.RED);
+            javafx.scene.shape.Rectangle last = new javafx.scene.shape.Rectangle(
+                    area.width() - 12, area.height() - 12, 10, 10);
+            last.setFill(javafx.scene.paint.Color.BLUE);
+            page.getChildren().addAll(first, last);
+            page.relocate(186, 18);
+            page.setTranslateX(9);
+            page.setTranslateY(5);
+
+            java.awt.image.BufferedImage rendered = PrintService.renderFallbackPage(page, area);
+            assertEquals(1008, rendered.getWidth());
+            assertEquals(1368, rendered.getHeight());
+            assertEquals(0xffff0000, rendered.getRGB(12, 12), "Top-left content must not shift.");
+            assertEquals(0xff0000ff, rendered.getRGB(994, 1354),
+                    "Bottom-right content must not be clipped or shifted.");
+            assertNull(page.getScene());
+        });
+    }
+
     private static Button button(Stage stage, String text) {
         return stage.getScene().getRoot().lookupAll(".button").stream()
                 .filter(node -> node instanceof Button button && button.getText().equals(text))
