@@ -23,6 +23,9 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(packageCommand.contains("'--install-dir', 'PinDB-App'"));
         assertFalse(packageCommand.contains("'--win-dir-chooser'"));
         assertTrue(packageCommand.contains("'--win-upgrade-uuid', windowsUpgradeUuid"));
+        assertTrue(packageCommand.contains("'--resource-dir', file('packaging/windows').absolutePath"));
+        String overrides = Files.readString(Path.of("packaging/windows/overrides.wxi"));
+        assertTrue(overrides.contains("<?undef JpAllowDowngrades ?>"));
         assertTrue(build.contains("def windowsUpgradeUuid = '" + WINDOWS_UPGRADE_UUID + "'"));
     }
 
