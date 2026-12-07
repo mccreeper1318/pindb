@@ -73,6 +73,11 @@ jobs:
           PINDB_RUN_JAVAFX_TESTS: "true"
         run: xvfb-run -a ./gradlew --no-daemon --init-script "$RUNNER_TEMP/ci-maven-mirror.gradle" test --tests org.pindb.ui.InWindowMenuBarUiTest
 
+      - name: Run JavaFX dropdown theme regression test
+        env:
+          PINDB_RUN_JAVAFX_TESTS: "true"
+        run: xvfb-run -a ./gradlew --no-daemon --init-script "$RUNNER_TEMP/ci-maven-mirror.gradle" test --tests org.pindb.ui.DropdownThemeUiTest
+
       - name: Run JavaFX print layout regression test
         env:
           PINDB_RUN_JAVAFX_TESTS: "true"
