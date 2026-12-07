@@ -22,7 +22,7 @@ class UpdateDialogTest {
         LinuxDistribution windows = LinuxDistribution.detect("Windows 11", "");
 
         assertEquals(
-                "PinDB will download and verify the matching .exe installer, launch it, then close. "
+                "PinDB will download and verify the matching .exe installer, close PinDB safely, then launch it. "
                         + "Complete the installation and reopen PinDB when it finishes.",
                 UpdateDialog.updateMessage(NativePackageType.WINDOWS_EXE, windows));
     }

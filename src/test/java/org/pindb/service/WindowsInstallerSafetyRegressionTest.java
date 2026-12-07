@@ -23,6 +23,9 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(packageCommand.contains("'--install-dir', 'PinDB-App'"));
         assertFalse(packageCommand.contains("'--win-dir-chooser'"));
         assertTrue(packageCommand.contains("'--win-upgrade-uuid', windowsUpgradeUuid"));
+        assertTrue(packageCommand.contains("'--resource-dir', file('packaging/windows').absolutePath"));
+        String overrides = Files.readString(Path.of("packaging/windows/overrides.wxi"));
+        assertTrue(overrides.contains("<?undef JpAllowDowngrades ?>"));
         assertTrue(build.contains("def windowsUpgradeUuid = '" + WINDOWS_UPGRADE_UUID + "'"));
     }
 
@@ -46,6 +49,9 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(script.contains("$installDirectory = \"PinDB-App\""));
         assertTrue(script.contains("A failed upgrade attempt removed the existing PinDB installation."));
         assertTrue(script.contains("Documents sentinel was removed."));
+        assertTrue(script.contains("\"--resource-dir\", $resourcesPath"));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.3\""));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0.1\""));
     }
 
     @Test

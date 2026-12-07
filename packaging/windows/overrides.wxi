@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <!-- jpackage enables downgrades when an upgrade UUID is supplied.
+         Keep the upgrade UUID, but detect and reject newer installed versions. -->
+    <?ifdef JpAllowDowngrades ?>
+        <?undef JpAllowDowngrades ?>
+    <?endif?>
+</Include>

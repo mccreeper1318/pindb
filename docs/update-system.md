@@ -78,7 +78,13 @@ Starting with 0.3.2, the Windows application is isolated in the dedicated `%LOCA
 
 The installer provides Start Menu integration, registers `.pindb` files, and can offer a desktop shortcut.
 
-For an in-application Windows update, PinDB downloads the matching `.exe`, requires and verifies its SHA-256 checksum, launches that verified installer, and exits. For the one-time 0.3.2 migration, the new isolated installation is created without automatically removing a legacy custom-location installation. Later 0.3.2+ releases use the same isolated installer lineage for normal upgrades. Because the installer is currently unsigned, Windows may identify the publisher as unknown or display SmartScreen warnings. Users should obtain installers only from the official PinDB GitHub Release.
+For an in-application Windows update, PinDB downloads the matching `.exe`, requires and verifies its SHA-256 checksum, prepares a same-user PowerShell handoff, closes database windows safely, and exits. The handoff waits for the original process to exit, checks authorization and verifies the installer SHA-256 again before launching it. Complete the installation and reopen PinDB manually. Handoff failures and installer exit codes are recorded under `%LOCALAPPDATA%\\PinDB\\State\\windows-update-<unique>\\handoff.log`.
+
+Starting with 0.5.0-beta.3, Windows native installer versions reserve a 1,000-value band per patch: alpha 1–99, beta 101–499, release candidate 501–899, stable 900 and hotfixes 901–999. For example, beta.3 maps to `0.5.103`, stable to `0.5.900`, and hotfix 0.5.0.1 to `0.5.901`. The Windows patch component is limited to 64; unsupported prerelease formats and out-of-range values are rejected. The published beta.1 and beta.2 installers both used `0.5.0`; the corrected beta.3 installer is newer than either. If an older updater cannot launch beta.3, close PinDB and manually install the checksum-verified official beta.3 EXE. The improved handoff takes effect once beta.3 is installed.
+
+New Windows installers also override jpackage's default downgrade policy while retaining the upgrade UUID. Older published installers do not contain this override, so do not manually install an old release over a newer installation.
+
+The macOS package mapping also omits prerelease suffixes; its working installation path is unchanged in this fix. For the one-time 0.3.2 migration, the new isolated installation is created without automatically removing a legacy custom-location installation. Later 0.3.2+ releases use the same isolated installer lineage for normal upgrades. Because the installer is currently unsigned, Windows may identify the publisher as unknown or display SmartScreen warnings. Users should obtain installers only from the official PinDB GitHub Release.
 
 ## Linux installation
 

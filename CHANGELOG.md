@@ -10,6 +10,9 @@
 ### Changed
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
+### Fixed
+- Fixed Windows prerelease installer version collisions and deferred verified installer execution until PinDB has safely exited, with installer failure diagnostics (Issue #202).
+
 ## 0.4.0
 
 ### Added

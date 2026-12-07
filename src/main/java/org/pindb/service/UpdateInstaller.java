@@ -129,15 +129,40 @@ public final class UpdateInstaller {
 
     private void install(Window owner, Dialog<Void> dialog, Label status, AtomicBoolean installing, DownloadedUpdate update, String tag) {
         if (update.releasePackage().type() == NativePackageType.WINDOWS_EXE) {
-            try {
-                status.setText("Starting the Windows installer…");
-                launchWindowsInstaller(update.packageFile());
-                installing.set(false); dialog.close(); Platform.exit();
-            } catch (IOException exception) {
-                installing.set(false); dialog.close();
-                Path log = writeFailureLog(update.packageFile(), exception, "install");
-                showFailureAlert(owner, update.packageFile(), update.releasePackage().type(), update.distribution(), exception, log);
-            }
+            status.setText("Preparing Windows installer…");
+            Task<WindowsUpdateHandoff.Pending> task = new Task<>() {
+                @Override protected WindowsUpdateHandoff.Pending call() throws Exception {
+                    return WindowsUpdateHandoff.prepare(update.packageFile(), update.digest(), AppPaths.stateDirectory());
+                }
+            };
+            task.setOnSucceeded(event -> {
+                WindowsUpdateHandoff.Pending pending = task.getValue();
+                try {
+                    status.setText("Closing PinDB before installation…");
+                    beforeRestart.run();
+                    pending.authorize();
+                } catch (IOException | RuntimeException exception) {
+                    pending.cancel();
+                    installing.set(false);
+                    dialog.close();
+                    Path log = writeFailureLog(update.packageFile(), exception, "windows-handoff");
+                    showFailureAlert(owner, update.packageFile(), update.releasePackage().type(), update.distribution(), exception, log);
+                    return;
+                }
+                installing.set(false);
+                dialog.close();
+                Platform.exit();
+            });
+            task.setOnFailed(event -> {
+                installing.set(false);
+                dialog.close();
+                Throwable failure = task.getException();
+                Path log = writeFailureLog(update.packageFile(), failure, "windows-handoff");
+                showFailureAlert(owner, update.packageFile(), update.releasePackage().type(), update.distribution(), failure, log);
+            });
+            Thread thread = new Thread(task, "pindb-windows-installer-handoff");
+            thread.setDaemon(true);
+            thread.start();
             return;
         }
         if (update.releasePackage().type() == NativePackageType.MACOS_PKG) {
@@ -225,47 +250,6 @@ public final class UpdateInstaller {
         if (expected.get() != releasePackage.type()) { UiUtil.warning(owner, "Automatic Update Unavailable", "The release does not contain the correct package type for " + distribution.prettyName() + "."); return false; }
         if (distribution.immutable()) { UiUtil.warning(owner, "Automatic Update Unavailable", "Fedora Atomic desktops must install the RPM with rpm-ostree and reboot into the new deployment."); return false; }
         return true;
-    }
-
-    private static void launchWindowsInstaller(Path packageFile) throws IOException {
-        Path installer = packageFile.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(installer) || !installer.toString().toLowerCase(Locale.ROOT).endsWith(".exe")) {
-            throw new IOException("The downloaded Windows installer is unavailable.");
-        }
-
-        ProcessBuilder builder = new ProcessBuilder(windowsInstallerCommand())
-                .directory(installer.getParent().toFile())
-                .redirectErrorStream(true);
-        builder.environment().put("PINDB_UPDATE_INSTALLER", installer.toString());
-
-        Process process = builder.start();
-        String output;
-        try (InputStream input = process.getInputStream()) {
-            output = new String(input.readAllBytes(), StandardCharsets.UTF_8).trim();
-        }
-
-        int status;
-        try {
-            status = process.waitFor();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while starting the Windows update installer.", exception);
-        }
-
-        if (status != 0) {
-            throw new IOException("Windows could not start the verified update installer.\n\n"
-                    + (output.isBlank() ? "No additional launcher output was provided." : output));
-        }
-    }
-
-    static List<String> windowsInstallerCommand() {
-        return List.of(
-                "powershell.exe",
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Start-Process -FilePath $env:PINDB_UPDATE_INSTALLER");
     }
 
     private static Path stageMacInstaller(Path packageFile, String digest) throws Exception {
