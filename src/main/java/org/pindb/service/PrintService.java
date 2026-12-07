@@ -5,11 +5,14 @@ import javafx.concurrent.Task;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.print.PageLayout;
 import javafx.print.PageOrientation;
 import javafx.print.Printer;
 import javafx.print.PrinterJob;
+import javafx.scene.Group;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -59,6 +62,7 @@ import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 public final class PrintService {
     private static final DateTimeFormatter PRINT_DATE = DateTimeFormatter.ofPattern("MMM d, uuuu h:mm a");
@@ -67,7 +71,7 @@ public final class PrintService {
     private static final double PAGE_PADDING = 12;
     private static final double CELL_BASE_HEIGHT = 25;
     private static final double TEXT_LINE_HEIGHT = 15;
-    private static final double FALLBACK_RENDER_SCALE = 2.0;
+    private static final double PAGE_RENDER_SCALE = 2.0;
     private static final double MIN_PRINT_COLUMN_WIDTH = 40.0;
 
     private PrintService() {
@@ -98,31 +102,28 @@ public final class PrintService {
 
         PrintArea area = new PrintArea(pageLayout.getPrintableWidth(), pageLayout.getPrintableHeight());
         List<Node> pages = printablePages(info, allFields, records, options, area);
-        PrintPreviewDialog.Result preview = new PrintPreviewDialog(owner, info.name(), pages).showAndWait();
-        if (preview == PrintPreviewDialog.Result.BACK_TO_SETTINGS) {
-            job.cancelJob();
-            return PrintResult.BACK_TO_SETTINGS;
-        }
-        if (preview != PrintPreviewDialog.Result.PRINT) {
-            job.cancelJob();
-            return PrintResult.CANCELLED;
-        }
+        boolean completed = false;
+        try {
+            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, area).showAndWait();
+            if (preview == PrintPreviewDialog.Result.BACK_TO_SETTINGS) {
+                return PrintResult.BACK_TO_SETTINGS;
+            }
+            if (preview != PrintPreviewDialog.Result.PRINT) {
+                return PrintResult.CANCELLED;
+            }
 
-        boolean success = true;
-        for (Node printablePage : pages) {
-            printablePage.applyCss();
-            printablePage.autosize();
-            if (!job.printPage(pageLayout, printablePage)) {
-                success = false;
-                break;
+            for (Node printablePage : pages) {
+                if (!withPageLayout(printablePage, area, page -> job.printPage(pageLayout, page))) {
+                    return PrintResult.CANCELLED;
+                }
+            }
+            completed = job.endJob();
+            return completed ? PrintResult.PRINTED : PrintResult.CANCELLED;
+        } finally {
+            if (!completed) {
+                job.cancelJob();
             }
         }
-        if (success) {
-            success = job.endJob();
-        } else {
-            job.cancelJob();
-        }
-        return success ? PrintResult.PRINTED : PrintResult.CANCELLED;
     }
 
     private static PrintResult printWithDesktopFallback(Window owner, DatabaseInfo info,
@@ -158,7 +159,7 @@ public final class PrintService {
             pageFormat = awtJob.validatePage(pageFormat);
             PrintArea area = new PrintArea(pageFormat.getImageableWidth(), pageFormat.getImageableHeight());
             List<Node> pages = printablePages(info, allFields, records, options, area);
-            PrintPreviewDialog.Result preview = new PrintPreviewDialog(owner, info.name(), pages).showAndWait();
+            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, area).showAndWait();
             if (preview == PrintPreviewDialog.Result.BACK_TO_SETTINGS) {
                 return PrintResult.BACK_TO_SETTINGS;
             }
@@ -167,7 +168,7 @@ public final class PrintService {
             }
 
             OnDemandPageSource<Node, BufferedImage> renderedPages =
-                    new OnDemandPageSource<>(pages, PrintService::renderFallbackPageOnFxThread);
+                    new OnDemandPageSource<>(pages, page -> renderFallbackPageOnFxThread(page, area));
             PageFormat finalPageFormat = pageFormat;
 
             Stage progressStage = new Stage();
@@ -198,11 +199,9 @@ public final class PrintService {
                 Graphics2D graphics2D = (Graphics2D) graphics.create();
                 try {
                     graphics2D.translate(finalPageFormat.getImageableX(), finalPageFormat.getImageableY());
-                    graphics2D.drawImage(image,
-                            0, 0,
-                            (int) Math.round(finalPageFormat.getImageableWidth()),
-                            (int) Math.round(finalPageFormat.getImageableHeight()),
-                            null);
+                    graphics2D.drawImage(image, java.awt.geom.AffineTransform.getScaleInstance(
+                            finalPageFormat.getImageableWidth() / image.getWidth(),
+                            finalPageFormat.getImageableHeight() / image.getHeight()), null);
                 } finally {
                     graphics2D.dispose();
                 }
@@ -256,9 +255,9 @@ public final class PrintService {
         }
     }
 
-    private static BufferedImage renderFallbackPageOnFxThread(Node page) {
+    private static BufferedImage renderFallbackPageOnFxThread(Node page, PrintArea area) {
         if (Platform.isFxApplicationThread()) {
-            return renderFallbackPage(page);
+            return renderFallbackPage(page, area);
         }
 
         CountDownLatch ready = new CountDownLatch(1);
@@ -266,7 +265,7 @@ public final class PrintService {
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
         Platform.runLater(() -> {
             try {
-                image.set(renderFallbackPage(page));
+                image.set(renderFallbackPage(page, area));
             } catch (RuntimeException exception) {
                 failure.set(exception);
             } finally {
@@ -285,13 +284,52 @@ public final class PrintService {
         return image.get();
     }
 
-    private static BufferedImage renderFallbackPage(Node page) {
-        page.applyCss();
-        page.autosize();
-        SnapshotParameters parameters = new SnapshotParameters();
-        parameters.setTransform(new Scale(FALLBACK_RENDER_SCALE, FALLBACK_RENDER_SCALE));
-        WritableImage image = page.snapshot(parameters, null);
-        return SwingFXUtils.fromFXImage(image, null);
+    static PrintPreviewDialog previewDialog(Window owner, String databaseName, List<Node> pages, PrintArea area) {
+        OnDemandPageSource<Node, WritableImage> source = new OnDemandPageSource<>(
+                pages, page -> snapshotPage(page, area));
+        return new PrintPreviewDialog(owner, databaseName, source.size(),
+                area.width(), area.height(), source::render);
+    }
+
+    // The printable node is laid out in a neutral, offscreen scene, not in the
+    // preview window (whose theme, padding and alignment are presentation only).
+    // Keep the scene attached for the actual native print/snapshot operation.
+    static <T> T withPageLayout(Node page, PrintArea area, Function<Node, T> render) {
+        if (page.getParent() != null || page.getScene() != null) {
+            throw new IllegalStateException("Printable page is already attached to a scene.");
+        }
+        Group host = new Group();
+        host.setAutoSizeChildren(false);
+        host.getChildren().add(page);
+        try {
+            new Scene(host, area.width(), area.height());
+            page.setTranslateX(0);
+            page.setTranslateY(0);
+            page.applyCss();
+            page.resizeRelocate(0, 0, area.width(), area.height());
+            if (page instanceof Parent parent) {
+                parent.layout();
+            }
+            return render.apply(page);
+        } finally {
+            host.getChildren().clear();
+        }
+    }
+
+    static WritableImage snapshotPage(Node page, PrintArea area) {
+        return withPageLayout(page, area, printable -> {
+            SnapshotParameters parameters = new SnapshotParameters();
+            parameters.setTransform(new Scale(PAGE_RENDER_SCALE, PAGE_RENDER_SCALE));
+            // Use the validated printable rectangle, not the node's potentially
+            // overflowing visual bounds. The viewport is in transformed units.
+            parameters.setViewport(new Rectangle2D(0, 0,
+                    area.width() * PAGE_RENDER_SCALE, area.height() * PAGE_RENDER_SCALE));
+            return printable.snapshot(parameters, null);
+        });
+    }
+
+    static BufferedImage renderFallbackPage(Node page, PrintArea area) {
+        return SwingFXUtils.fromFXImage(snapshotPage(page, area), null);
     }
 
     static List<Node> printablePages(DatabaseInfo info, List<FieldDefinition> allFields,

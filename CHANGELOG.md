@@ -12,6 +12,7 @@
 
 ### Fixed
 - Fixed Windows prerelease installer version collisions and deferred verified installer execution until PinDB has safely exited, with installer failure diagnostics (Issue #202).
+- Fixed print output shifting and clipping after preview by isolating preview positioning from printable page geometry and using the validated printable area for native and fallback printing (Issue #197).
 
 ## 0.4.0
 

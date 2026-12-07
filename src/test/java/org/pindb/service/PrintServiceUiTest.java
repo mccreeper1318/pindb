@@ -4,11 +4,14 @@ import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.Button;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,9 +24,11 @@ import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
 import org.pindb.model.RecordData;
 import org.pindb.model.SummaryType;
+import org.pindb.ui.PrintPreviewDialog;
 
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "PINDB_RUN_JAVAFX_TESTS", matches = "true")
@@ -223,6 +229,180 @@ class PrintServiceUiTest {
         });
     }
 
+    @Test
+    void previewNavigationAndResizeCannotMovePrintablePages() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition code = field(1, "Code", FieldType.TEXT, 0);
+            FieldDefinition notes = field(2, "Description", FieldType.TEXT, 1);
+            FieldDefinition amount = new FieldDefinition(3, "Amount", FieldType.CURRENCY, 2,
+                    false, "", "", "", false, null, List.of(), SummaryType.SUM);
+            List<FieldDefinition> fields = List.of(code, notes, amount);
+            LocalDateTime now = LocalDateTime.of(2026, 11, 30, 12, 0);
+            List<RecordData> records = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                records.add(new RecordData(i + 1, now, now, null, new LinkedHashMap<>(
+                        Map.of(1L, "A" + i, 2L, "Example", 3L, "12.50"))));
+            }
+            DatabaseInfo info = new DatabaseInfo(Path.of("origin.pindb"), "Origin test", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            for (boolean landscape : List.of(false, true)) {
+                PrintService.PrintArea area = landscape
+                        ? new PrintService.PrintArea(684, 504) : new PrintService.PrintArea(504, 684);
+                for (Map<Long, Double> weights : List.of(Map.<Long, Double>of(),
+                        Map.of(1L, 1.0, 2L, 3.0, 3L, 2.0))) {
+                    PrintOptions options = new PrintOptions(PrintArrangement.COLUMNS,
+                            landscape, true, true, true, true, true,
+                            List.of(1L, 2L, 3L), weights);
+                    List<Node> pages = PrintService.printablePages(info, fields, records, options, area);
+                    assertTrue(pages.size() >= 3, "Need multiple record pages and a summary page.");
+                    BorderPane summary = (BorderPane) pages.getLast();
+                    assertTrue(summary.getCenter() instanceof javafx.scene.layout.VBox);
+                    PrintPreviewDialog preview = PrintService.previewDialog(null, info.name(), pages, area);
+                    AtomicReference<Throwable> previewFailure = new AtomicReference<>();
+                    Platform.runLater(() -> {
+                        Stage stage = (Stage) Window.getWindows().stream()
+                                .filter(window -> window instanceof Stage candidate
+                                        && candidate.getTitle().equals("Print Preview — " + info.name()))
+                                .findFirst().orElseThrow();
+                        try {
+                            stage.getScene().getRoot().applyCss();
+                            stage.getScene().getRoot().layout();
+                            ImageView image = (ImageView) stage.getScene().getRoot().lookup(".image-view");
+                            assertEquals(area.width() * 2, image.getImage().getWidth(), 0.01);
+                            assertEquals(area.height() * 2, image.getImage().getHeight(), 0.01);
+                            stage.setWidth(1100);
+                            stage.setHeight(850);
+                            // Visit the second page and the final summary, and return.
+                            button(stage, "Next").fire();
+                            for (int i = 2; i < pages.size(); i++) {
+                                button(stage, "Next").fire();
+                            }
+                            button(stage, "Previous").fire();
+                            for (Node page : pages) {
+                                assertNull(page.getParent(), "Preview must never attach a printable node.");
+                                assertNull(page.getScene());
+                                assertEquals(0, page.getLayoutX(), 0.001);
+                                assertEquals(0, page.getLayoutY(), 0.001);
+                            }
+                            button(stage, "Print").fire();
+                        } catch (Throwable error) {
+                            previewFailure.set(error);
+                            stage.close();
+                        }
+                    });
+                    PrintPreviewDialog.Result result = preview.showAndWait();
+                    if (previewFailure.get() != null) {
+                        throw new AssertionError("Preview navigation failed", previewFailure.get());
+                    }
+                    assertEquals(PrintPreviewDialog.Result.PRINT, result);
+
+                    for (Node page : pages) {
+                        PrintService.withPageLayout(page, area, printable -> {
+                            assertEquals(0, printable.getBoundsInParent().getMinX(), 0.01);
+                            assertEquals(0, printable.getBoundsInParent().getMinY(), 0.01);
+                            assertEquals(area.width(), printable.getLayoutBounds().getWidth(), 0.01);
+                            assertEquals(area.height(), printable.getLayoutBounds().getHeight(), 0.01);
+                            BorderPane report = (BorderPane) printable;
+                            assertTrue(report.getTop().getBoundsInParent().getMaxX() <= area.width() + 0.01);
+                            assertTrue(report.getBottom().getBoundsInParent().getMaxY() <= area.height() + 0.01);
+                            if (report.getCenter() instanceof GridPane grid) {
+                                assertTrue(grid.getBoundsInParent().getMaxX() <= area.width() + 0.01);
+                            }
+                            return null;
+                        });
+                        assertNull(page.getParent());
+                        assertNull(page.getScene());
+                    }
+
+                    // Fallback rendering must preserve the same page dimensions, including
+                    // a page that previously had the centered-preview layout offset.
+                    Node first = pages.getFirst();
+                    first.relocate(186, 18);
+                    java.awt.image.BufferedImage output = PrintService.renderFallbackPage(first, area);
+                    assertEquals((int) (area.width() * 2), output.getWidth());
+                    assertEquals((int) (area.height() * 2), output.getHeight());
+                    assertEquals(0, first.getLayoutX(), 0.001);
+                    assertEquals(0, first.getLayoutY(), 0.001);
+                }
+            }
+        });
+    }
+
+    @Test
+    void immediatePrintAndBackToSettingsLeaveUnvisitedPagesDetached() throws Exception {
+        runOnFxThread(() -> {
+            PrintService.PrintArea area = new PrintService.PrintArea(504, 684);
+            List<Node> pages = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                BorderPane page = new BorderPane(new Label("Test page " + (i + 1)));
+                page.setMinSize(area.width(), area.height());
+                page.setPrefSize(area.width(), area.height());
+                page.setMaxSize(area.width(), area.height());
+                page.setStyle("-fx-background-color: white;");
+                pages.add(page);
+            }
+            for (String action : List.of("Back to Settings", "Print")) {
+                PrintPreviewDialog preview = PrintService.previewDialog(null, "Immediate test", pages, area);
+                Platform.runLater(() -> {
+                    Stage stage = (Stage) Window.getWindows().stream()
+                            .filter(window -> window instanceof Stage candidate
+                                    && candidate.getTitle().equals("Print Preview — Immediate test"))
+                            .findFirst().orElseThrow();
+                    try {
+                        button(stage, action).fire();
+                    } finally {
+                        if (stage.isShowing()) {
+                            stage.close();
+                        }
+                    }
+                });
+                assertEquals(action.equals("Print") ? PrintPreviewDialog.Result.PRINT
+                        : PrintPreviewDialog.Result.BACK_TO_SETTINGS, preview.showAndWait());
+                for (Node page : pages) {
+                    assertNull(page.getParent());
+                    assertNull(page.getScene());
+                    assertEquals(0, page.getLayoutX(), 0.001);
+                    assertEquals(0, page.getLayoutY(), 0.001);
+                }
+                assertEquals(0, ((BorderPane) pages.getLast()).getWidth(), 0.001,
+                        "Unvisited pages should not be rendered in the preview.");
+            }
+        });
+    }
+
+    @Test
+    void fallbackSnapshotIncludesBothOppositePrintableCornersAfterOffset() throws Exception {
+        runOnFxThread(() -> {
+            PrintService.PrintArea area = new PrintService.PrintArea(504, 684);
+            javafx.scene.layout.Pane page = new javafx.scene.layout.Pane();
+            page.setStyle("-fx-background-color: white;");
+            page.setPrefSize(area.width(), area.height());
+            javafx.scene.shape.Rectangle first = new javafx.scene.shape.Rectangle(2, 2, 10, 10);
+            first.setFill(javafx.scene.paint.Color.RED);
+            javafx.scene.shape.Rectangle last = new javafx.scene.shape.Rectangle(
+                    area.width() - 12, area.height() - 12, 10, 10);
+            last.setFill(javafx.scene.paint.Color.BLUE);
+            page.getChildren().addAll(first, last);
+            page.relocate(186, 18);
+            page.setTranslateX(9);
+            page.setTranslateY(5);
+
+            java.awt.image.BufferedImage rendered = PrintService.renderFallbackPage(page, area);
+            assertEquals(1008, rendered.getWidth());
+            assertEquals(1368, rendered.getHeight());
+            assertEquals(0xffff0000, rendered.getRGB(12, 12), "Top-left content must not shift.");
+            assertEquals(0xff0000ff, rendered.getRGB(994, 1354),
+                    "Bottom-right content must not be clipped or shifted.");
+            assertNull(page.getScene());
+        });
+    }
+
+    private static Button button(Stage stage, String text) {
+        return stage.getScene().getRoot().lookupAll(".button").stream()
+                .filter(node -> node instanceof Button button && button.getText().equals(text))
+                .map(Button.class::cast).findFirst().orElseThrow();
+    }
+
     private static FieldDefinition field(long id, String name, FieldType type, int position) {
         return new FieldDefinition(id, name, type, position,
                 false, "", "", "", false, null, List.of(), SummaryType.NONE);
@@ -241,7 +421,7 @@ class PrintServiceUiTest {
             }
         });
 
-        assertTrue(finished.await(15, TimeUnit.SECONDS), "JavaFX test action timed out.");
+        assertTrue(finished.await(60, TimeUnit.SECONDS), "JavaFX test action timed out.");
         if (failure.get() != null) {
             throw new AssertionError("JavaFX print layout test failed.", failure.get());
         }
