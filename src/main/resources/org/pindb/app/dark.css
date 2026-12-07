@@ -10,7 +10,7 @@
 }
 .subtitle-label, .muted-label, .summary-name { -fx-text-fill: #a9b6c6; }
 .summary-value { -fx-text-fill: #5eead4; }
-.text-field, .text-area, .combo-box, .date-picker, .spinner, .table-view, .list-view {
+.text-field, .text-area, .date-picker, .spinner, .table-view, .list-view {
     -fx-control-inner-background: #182235;
     -fx-background-color: #182235;
     -fx-text-fill: #e5edf5;
@@ -18,19 +18,6 @@
 }
 .text-input { -fx-prompt-text-fill: #93a4b8; }
 .text-area .content { -fx-background-color: #182235; }
-.combo-box > .list-cell {
-    -fx-background-color: transparent;
-    -fx-text-fill: #e5edf5;
-}
-.combo-box .arrow { -fx-background-color: #a9b6c6; }
-.combo-box-popup .list-view { -fx-background-color: #182235; }
-.combo-box-popup .list-cell {
-    -fx-background-color: #182235;
-    -fx-text-fill: #e5edf5;
-}
-.combo-box-popup .list-cell:hover, .combo-box-popup .list-cell:focused {
-    -fx-background-color: #263348;
-}
 .table-view .column-header-background { -fx-background-color: #243146; }
 .table-view .column-header, .table-view .filler { -fx-background-color: transparent; }
 .list-view .list-cell {
@@ -39,14 +26,12 @@
 }
 .list-view .list-cell:selected { -fx-background-color: #405068; }
 .menu-bar, .tool-bar { -fx-background-color: #111827; }
-.menu-item .label { -fx-text-fill: #172033; }
 .in-window-menu-bar { -fx-background-color: #111827; }
 .in-window-menu-title { -fx-text-fill: #e5edf5; }
 .in-window-menu-title:hover, .in-window-menu-title:showing { -fx-background-color: #263348; }
 .in-window-menu-popup { -fx-background-color: #1f2937; -fx-border-color: #405068; }
 .in-window-menu-item-text { -fx-text-fill: #e5edf5; }
 .in-window-menu-accelerator { -fx-text-fill: #a9b6c6; }
-.in-window-menu-item:hover .label, .in-window-menu-item:focused .label { -fx-text-fill: white; }
 .dialog-pane { -fx-background-color: #111827; }
 .dialog-pane > .header-panel { -fx-background-color: #111827; }
 .dialog-pane > .header-panel .label { -fx-text-fill: #e5edf5; }
@@ -58,3 +43,34 @@
 .scroll-pane, .scroll-pane > .viewport, .scroll-pane > .corner { -fx-background-color: #111827; }
 .markdown-code { -fx-background-color: #263348; }
 .markdown-text { -fx-fill: #e5edf5; }
+
+/* Same dropdown palette keys as app.css, including popup scene roots. */
+.root, .context-menu, .combo-box-popup {
+    -pindb-dropdown-surface: #182235;
+    -pindb-dropdown-text: #e5edf5;
+    -pindb-dropdown-muted: #a9b6c6;
+    -pindb-dropdown-border: #405068;
+    -pindb-dropdown-hover: #263348;
+    -pindb-dropdown-selected: #405068;
+    -pindb-dropdown-focus: #5eead4;
+}
+/* Match or exceed the specificity of the generic dark list-view styles. */
+.combo-box-popup .list-view .list-cell {
+    -fx-background-color: -pindb-dropdown-surface;
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.combo-box-popup .list-view .list-cell:filled:hover,
+.combo-box-popup .list-view .list-cell:filled:focused {
+    -fx-background-color: -pindb-dropdown-hover;
+}
+.combo-box-popup .list-view .list-cell:filled:selected,
+.combo-box-popup .list-view .list-cell:filled:selected:hover,
+.combo-box-popup .list-view .list-cell:filled:selected:focused {
+    -fx-background-color: -pindb-dropdown-selected;
+    -fx-text-fill: -pindb-dropdown-text;
+}
+.combo-box-popup .list-view .list-cell:disabled {
+    -fx-background-color: -pindb-dropdown-surface;
+    -fx-text-fill: -pindb-dropdown-muted;
+}
+.in-window-menu-marker { -fx-text-fill: #5eead4; }

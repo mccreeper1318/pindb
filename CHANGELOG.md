@@ -11,6 +11,7 @@
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
 ### Fixed
+- Fixed unreadable dropdown labels and menu items by applying consistent light and dark theme colors to closed controls, popup menus, and focused, selected and disabled states (Issue #203).
 - Fixed Windows prerelease installer version collisions and deferred verified installer execution until PinDB has safely exited, with installer failure diagnostics (Issue #202).
 - Fixed print output shifting and clipping after preview by isolating preview positioning from printable page geometry and using the validated printable area for native and fallback printing (Issue #197).
 
