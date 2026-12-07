@@ -1,0 +1,286 @@
+package org.pindb.ui;
+
+import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.css.PseudoClass;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SkinBase;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
+import javafx.stage.PopupWindow;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfEnvironmentVariable(named = "PINDB_RUN_JAVAFX_TESTS", matches = "true")
+class DropdownThemeUiTest {
+    private static final String BASE = stylesheet("app.css");
+    private static final String DARK = stylesheet("dark.css");
+    private static final PseudoClass FOCUSED = PseudoClass.getPseudoClass("focused");
+    private static final PseudoClass HOVER = PseudoClass.getPseudoClass("hover");
+
+    @BeforeAll
+    static void startJavaFx() throws Exception {
+        CountDownLatch ready = new CountDownLatch(1);
+        Runnable initialize = () -> {
+            Platform.setImplicitExit(false);
+            ready.countDown();
+        };
+        try {
+            Platform.startup(initialize);
+        } catch (IllegalStateException alreadyStarted) {
+            Platform.runLater(initialize);
+        }
+        assertTrue(ready.await(10, TimeUnit.SECONDS));
+    }
+
+    @AfterAll
+    static void stopJavaFx() {
+        Platform.exit();
+    }
+
+    @Test
+    void menuButtonsAndComboBoxesKeepReadableTextInBothThemes() throws Exception {
+        runOnFxThread(() -> {
+            MenuItem normal = new MenuItem("Open view");
+            MenuItem unavailable = new MenuItem("Unavailable");
+            unavailable.setDisable(true);
+            CheckMenuItem checked = new CheckMenuItem("Checked view");
+            checked.setSelected(true);
+            MenuButton menu = new MenuButton("Saved Views", null, normal, unavailable, checked);
+            MenuButton templates = new MenuButton("Database Templates", null, new MenuItem("Inventory"));
+            ComboBox<String> combo = new ComboBox<>(FXCollections.observableArrayList("Portrait", "Landscape"));
+            combo.setValue("Portrait");
+            VBox root = new VBox(10, menu, templates, combo);
+            Scene scene = new Scene(root, 520, 360);
+            Stage stage = new Stage();
+            try {
+                stage.setScene(scene);
+                stage.show();
+                for (boolean dark : new boolean[]{false, true, false}) {
+                    applyTheme(scene, dark);
+                    root.applyCss();
+                    root.layout();
+                    Color surface = Color.web(dark ? "#182235" : "#ffffff");
+                    Color foreground = Color.web(dark ? "#e5edf5" : "#172033");
+                    Color muted = Color.web(dark ? "#a9b6c6" : "#5f6f82");
+                    for (MenuButton button : new MenuButton[]{menu, templates}) {
+                        button.pseudoClassStateChanged(HOVER, false);
+                        button.applyCss();
+                        assertEquals(surface, background(button), "Closed dropdown background");
+                        Label label = (Label) button.lookup(".label");
+                        assertEquals(foreground, label.getTextFill(), "Closed dropdown label");
+                        assertContrast(label.getTextFill(), background(button));
+                    }
+                    menu.setDisable(true);
+                    menu.applyCss();
+                    Label disabledLabel = (Label) menu.lookup(".label");
+                    assertEquals(muted, disabledLabel.getTextFill());
+                    assertContrast(disabledLabel.getTextFill(), background(menu));
+                    menu.setDisable(false);
+                    menu.applyCss();
+
+                    menu.show();
+                    try {
+                        Region popup = visiblePopup(".context-menu", stage);
+                        Label item = findLabel(popup, "Open view");
+                        Region row = (Region) item.getParent();
+                        while (row != popup && !row.getStyleClass().contains("menu-item")) {
+                            row = (Region) row.getParent();
+                        }
+                        assertTrue(row.getStyleClass().contains("menu-item"));
+                        assertEquals(foreground, item.getTextFill());
+                        assertContrast(item.getTextFill(), background(row));
+                        row.pseudoClassStateChanged(FOCUSED, true);
+                        popup.applyCss();
+                        assertContrast(item.getTextFill(), background(row));
+                        Label disabled = findLabel(popup, "Unavailable");
+                        assertEquals(muted, disabled.getTextFill());
+                        assertContrast(disabled.getTextFill(), surface);
+                        assertContrast(findLabel(popup, "Checked view").getTextFill(), surface);
+                    } finally {
+                        menu.hide();
+                    }
+
+                    combo.applyCss();
+                    ListCell<?> display = (ListCell<?>) combo.lookup(".list-cell");
+                    assertEquals(foreground, display.getTextFill());
+                    assertContrast(display.getTextFill(), background(combo));
+                    combo.show();
+                    try {
+                        Region popup = visiblePopup(".list-view", stage);
+                        popup.applyCss();
+                        popup.layout();
+                        ListCell<?> selected = popup.lookupAll(".list-cell").stream()
+                                .filter(node -> node instanceof ListCell<?> cell && "Portrait".equals(cell.getText()))
+                                .map(node -> (ListCell<?>) node).findFirst().orElseThrow();
+                        assertEquals(foreground, selected.getTextFill());
+                        assertContrast(selected.getTextFill(), background(selected));
+                        selected.pseudoClassStateChanged(HOVER, true);
+                        popup.applyCss();
+                        assertContrast(selected.getTextFill(), background(selected));
+                        combo.getSelectionModel().select("Landscape");
+                        assertEquals("Landscape", combo.getValue());
+                    } finally {
+                        combo.hide();
+                        combo.setValue("Portrait");
+                    }
+                }
+            } finally {
+                stage.close();
+            }
+        });
+    }
+
+    @Test
+    void dropdownsInDialogsAndStandaloneContextMenusUseTheTheme() throws Exception {
+        runOnFxThread(() -> {
+            Stage stage = new Stage();
+            VBox root = new VBox();
+            Scene scene = new Scene(root, 480, 320);
+            stage.setScene(scene);
+            stage.show();
+            try {
+                for (boolean dark : new boolean[]{false, true}) {
+                    applyTheme(scene, dark);
+                    Dialog<Void> dialog = new Dialog<>();
+                    dialog.initOwner(stage);
+                    ComboBox<String> combo = new ComboBox<>(FXCollections.observableArrayList("Columns", "Rows"));
+                    combo.setValue("Columns");
+                    dialog.getDialogPane().setContent(combo);
+                    dialog.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+                    dialog.show();
+                    try {
+                        applyTheme(dialog.getDialogPane().getScene(), dark);
+                        dialog.getDialogPane().applyCss();
+                        dialog.getDialogPane().layout();
+                        ListCell<?> display = (ListCell<?>) combo.lookup(".list-cell");
+                        assertContrast(display.getTextFill(), background(combo));
+                        combo.show();
+                        try {
+                            Region popup = visiblePopup(".list-view", dialog.getDialogPane().getScene().getWindow());
+                            popup.applyCss();
+                            popup.layout();
+                            ListCell<?> cell = popup.lookupAll(".list-cell").stream()
+                                    .filter(node -> node instanceof ListCell<?> item && "Columns".equals(item.getText()))
+                                    .map(node -> (ListCell<?>) node).findFirst().orElseThrow();
+                            assertContrast(cell.getTextFill(), background(cell));
+                        } finally {
+                            combo.hide();
+                        }
+                    } finally {
+                        dialog.close();
+                    }
+
+                    ContextMenu context = new ContextMenu(new MenuItem("Edit entry"));
+                    context.show(root, stage.getX() + 40, stage.getY() + 80);
+                    try {
+                        Region popup = visiblePopup(".context-menu", stage);
+                        Label label = findLabel(popup, "Edit entry");
+                        assertEquals(Color.web(dark ? "#e5edf5" : "#172033"), label.getTextFill());
+                        assertContrast(label.getTextFill(), background(popup));
+                    } finally {
+                        context.hide();
+                    }
+                }
+            } finally {
+                stage.close();
+            }
+        });
+    }
+
+    private static String stylesheet(String name) {
+        return Objects.requireNonNull(UiUtil.class.getResource("/org/pindb/app/" + name)).toExternalForm();
+    }
+
+    private static void applyTheme(Scene scene, boolean dark) {
+        scene.getStylesheets().setAll(BASE);
+        if (dark) {
+            scene.getStylesheets().add(DARK);
+        }
+    }
+
+    private static Region visiblePopup(String selector, Window owner) {
+        for (Window window : Window.getWindows()) {
+            if (window instanceof PopupWindow popup && window.isShowing()
+                    && popup.getOwnerWindow() == owner) {
+                window.getScene().getRoot().applyCss();
+                window.getScene().getRoot().layout();
+                Node content = window.getScene().getRoot().lookup(selector);
+                if (content instanceof Region region) {
+                    return region;
+                }
+            }
+        }
+        throw new AssertionError("Visible popup not found: " + selector);
+    }
+
+    private static Label findLabel(Region root, String text) {
+        return root.lookupAll(".label").stream()
+                .filter(node -> node instanceof Label label && text.equals(label.getText()))
+                .map(Label.class::cast).findFirst().orElseThrow();
+    }
+
+    private static Paint background(Region region) {
+        assertNotNull(region.getBackground(), "No background for " + region);
+        assertFalse(region.getBackground().getFills().isEmpty(), "No background fill for " + region);
+        return region.getBackground().getFills().getLast().getFill();
+    }
+
+    private static void assertContrast(Paint text, Paint background) {
+        assertInstanceOf(Color.class, text);
+        assertInstanceOf(Color.class, background);
+        double a = luminance((Color) text);
+        double b = luminance((Color) background);
+        double contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        assertTrue(contrast >= 4.5, "Insufficient contrast " + contrast + ": " + text + " on " + background);
+    }
+
+    private static double luminance(Color color) {
+        return 0.2126 * linear(color.getRed()) + 0.7152 * linear(color.getGreen()) + 0.0722 * linear(color.getBlue());
+    }
+
+    private static double linear(double component) {
+        return component <= 0.04045 ? component / 12.92 : Math.pow((component + 0.055) / 1.055, 2.4);
+    }
+
+    private static void runOnFxThread(Runnable action) throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Platform.runLater(() -> {
+            try {
+                action.run();
+            } catch (Throwable throwable) {
+                failure.set(throwable);
+            } finally {
+                done.countDown();
+            }
+        });
+        assertTrue(done.await(30, TimeUnit.SECONDS), "JavaFX dropdown test timed out.");
+        if (failure.get() != null) {
+            throw new AssertionError("JavaFX dropdown test failed.", failure.get());
+        }
+    }
+}
