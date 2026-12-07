@@ -73,12 +73,20 @@
     -fx-alignment: center-left;
 }
 .in-window-menu-item:hover, .in-window-menu-item:focused {
-    -fx-background-color: #168f8b;
+    -fx-background-color: -pindb-dropdown-hover;
 }
 .in-window-menu-item:hover .label, .in-window-menu-item:focused .label {
-    -fx-text-fill: white;
+    -fx-text-fill: -pindb-dropdown-text;
 }
-.in-window-menu-marker { -fx-min-width: 14; -fx-text-fill: #087f7b; }
+.in-window-menu-item:disabled {
+    -fx-opacity: 1;
+    -fx-background-color: transparent;
+}
+.in-window-menu-item:disabled .label {
+    -fx-opacity: 1;
+    -fx-text-fill: -pindb-dropdown-muted;
+}
+.in-window-menu-marker { -fx-min-width: 14; -fx-text-fill: #08706d; }
 .in-window-menu-accelerator { -fx-text-fill: #697b8f; }
 .in-window-menu-separator { -fx-padding: 3 5; }
 .dialog-pane { -fx-background-color: #f4f7fa; }
@@ -118,7 +126,7 @@
 }
 .menu-button:focused, .combo-box:focused {
     -fx-border-color: -pindb-dropdown-focus;
-    -fx-border-width: 1.5;
+    -fx-border-width: 1;
 }
 .menu-button > .label, .combo-box > .list-cell {
     -fx-background-color: transparent;
