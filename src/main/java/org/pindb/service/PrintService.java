@@ -484,7 +484,7 @@ public final class PrintService {
     }
 
     private static void appendSummaryBody(List<Node> bodies, List<FieldDefinition> fields,
-                                          List<RecordData> records, PrintOptions options, PrintArea area) {
+                                          List<RecordData> records, PrintArea area, double bodyHeight) {
         List<Map.Entry<FieldDefinition, String>> entries = new ArrayList<>(summaries(fields, records).entrySet());
         if (entries.isEmpty()) {
             return;
