@@ -174,7 +174,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
-        grid.setVgap(12);
+        grid.setVgap(8);
         grid.setPadding(new Insets(8));
         grid.add(new Label("Arrangement:"), 0, 0);
         grid.add(arrangement, 1, 0);
