@@ -123,7 +123,7 @@ Document fields store the original file inside the `.pindb` database. Embedded d
 
 - Sum, average, minimum, maximum, and entry-count summaries where supported.
 - CSV import and export.
-- Printable column or record layouts.
+- Printable column or record layouts with an optional custom report title.
 - Portrait/landscape, headings, database names, dates, page numbers, and summaries.
 - Custom report field ordering without changing the database's normal field order.
 - Relative print column widths that automatically scale to the selected page size and orientation.
