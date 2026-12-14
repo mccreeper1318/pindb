@@ -14,6 +14,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Spinner;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -64,8 +66,19 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 : (initial.landscape() ? "Landscape" : "Portrait"));
         orientation.setMaxWidth(Double.MAX_VALUE);
 
-        CheckBox databaseName = new CheckBox("Database name in header");
+        CheckBox databaseName = new CheckBox("Report title in header");
         databaseName.setSelected(initial == null || initial.showDatabaseName());
+        TextField reportTitle = new TextField(initial == null ? "" : initial.reportTitle());
+        reportTitle.setId("custom-report-title");
+        reportTitle.setPromptText("Leave blank to use the database name");
+        reportTitle.setMaxWidth(Double.MAX_VALUE);
+        reportTitle.setTextFormatter(new TextFormatter<String>(change ->
+                change.getControlNewText().length() <= PrintOptions.MAX_REPORT_TITLE_LENGTH ? change : null));
+        reportTitle.disableProperty().bind(databaseName.selectedProperty().not());
+        Label reportTitleHelp = new Label("Optional title, up to " + PrintOptions.MAX_REPORT_TITLE_LENGTH
+                + " characters. This does not rename the database.");
+        reportTitleHelp.setWrapText(true);
+        reportTitleHelp.getStyleClass().add("muted-label");
         CheckBox printDate = new CheckBox("Print date in header");
         printDate.setSelected(initial == null || initial.showPrintDate());
         CheckBox pageNumbers = new CheckBox("Page numbers");
@@ -168,14 +181,20 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(new Label("Orientation:"), 0, 1);
         grid.add(orientation, 1, 1);
         grid.add(databaseName, 0, 2, 2, 1);
-        grid.add(printDate, 0, 3, 2, 1);
-        grid.add(pageNumbers, 0, 4, 2, 1);
-        grid.add(repeatHeadings, 0, 5, 2, 1);
-        grid.add(summaries, 0, 6, 2, 1);
-        grid.add(new Label("Fields to print:"), 0, 7, 2, 1);
-        grid.add(orderHelp, 0, 8, 2, 1);
-        grid.add(fieldList, 0, 9, 2, 1);
-        grid.add(orderButtons, 0, 10, 2, 1);
+        Label reportTitleLabel = new Label("Custom title:");
+        reportTitleLabel.setLabelFor(reportTitle);
+        grid.add(reportTitleLabel, 0, 3);
+        grid.add(reportTitle, 1, 3);
+        grid.add(reportTitleHelp, 0, 4, 2, 1);
+        grid.add(printDate, 0, 5, 2, 1);
+        grid.add(pageNumbers, 0, 6, 2, 1);
+        grid.add(repeatHeadings, 0, 7, 2, 1);
+        grid.add(summaries, 0, 8, 2, 1);
+        grid.add(new Label("Fields to print:"), 0, 9, 2, 1);
+        grid.add(orderHelp, 0, 10, 2, 1);
+        grid.add(fieldList, 0, 11, 2, 1);
+        grid.add(orderButtons, 0, 12, 2, 1);
+        GridPane.setHgrow(reportTitle, Priority.ALWAYS);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
         getDialogPane().setContent(grid);
         getDialogPane().setPrefWidth(680);
@@ -206,7 +225,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
             database.setMeta("print_summaries", Boolean.toString(summaries.isSelected()));
             return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
                     pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
-                    chosen, chosenWidths);
+                    chosen, chosenWidths, reportTitle.getText());
         });
         getDialogPane().sceneProperty().addListener((observable, oldScene, newScene) -> {
             if (newScene != null) {
