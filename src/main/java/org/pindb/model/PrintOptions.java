@@ -12,9 +12,16 @@ public record PrintOptions(
         boolean repeatHeadings,
         boolean includeSummaries,
         List<Long> fieldIds,
-        Map<Long, Double> columnWidthWeights
+        Map<Long, Double> columnWidthWeights,
+        String reportTitle
 ) {
+    public static final int MAX_REPORT_TITLE_LENGTH = 160;
+
     public PrintOptions {
+        reportTitle = reportTitle == null ? "" : reportTitle.strip();
+        if (reportTitle.length() > MAX_REPORT_TITLE_LENGTH) {
+            throw new IllegalArgumentException("Report title must be at most " + MAX_REPORT_TITLE_LENGTH + " characters.");
+        }
         fieldIds = List.copyOf(fieldIds);
         columnWidthWeights = Map.copyOf(columnWidthWeights == null ? Map.of() : columnWidthWeights);
         for (Map.Entry<Long, Double> entry : columnWidthWeights.entrySet()) {
@@ -37,6 +44,30 @@ public record PrintOptions(
     ) {
         this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
                 repeatHeadings, includeSummaries, fieldIds, Map.of());
+    }
+
+    // Keep callers that do not specify a custom title compatible.
+    public PrintOptions(
+            PrintArrangement arrangement,
+            boolean landscape,
+            boolean showDatabaseName,
+            boolean showPrintDate,
+            boolean showPageNumbers,
+            boolean repeatHeadings,
+            boolean includeSummaries,
+            List<Long> fieldIds,
+            Map<Long, Double> columnWidthWeights
+    ) {
+        this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
+                repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, "");
+    }
+
+    /** Resolves the displayed title without changing the database name. */
+    public String effectiveReportTitle(String databaseName) {
+        if (!showDatabaseName) {
+            return "";
+        }
+        return reportTitle.isBlank() ? databaseName : reportTitle;
     }
 
     public double columnWidthWeight(long fieldId) {

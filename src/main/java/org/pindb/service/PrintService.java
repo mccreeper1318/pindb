@@ -335,11 +335,14 @@ public final class PrintService {
     static List<Node> printablePages(DatabaseInfo info, List<FieldDefinition> allFields,
                                              List<RecordData> records, PrintOptions options, PrintArea area) {
         List<FieldDefinition> fields = selectedFields(allFields, options.fieldIds());
+        String reportTitle = options.effectiveReportTitle(info.name());
+        String printDate = options.showPrintDate() ? "Printed " + PRINT_DATE.format(LocalDateTime.now()) : "";
+        double bodyHeight = availableBodyHeight(options, area, headerReserve(reportTitle, printDate, area));
         List<Node> bodies = options.arrangement() == PrintArrangement.COLUMNS
-                ? columnBodies(fields, records, options, area)
-                : rowBodies(fields, records, options, area);
+                ? columnBodies(fields, records, options, area, bodyHeight)
+                : rowBodies(fields, records, options, area, bodyHeight);
         if (options.includeSummaries()) {
-            appendSummaryBody(bodies, fields, records, options, area);
+            appendSummaryBody(bodies, fields, records, area, bodyHeight);
         }
         if (bodies.isEmpty()) {
             bodies.add(new Label("No entries in this database."));
@@ -348,7 +351,7 @@ public final class PrintService {
         int pageCount = bodies.size();
         List<Node> pages = new ArrayList<>(pageCount);
         for (int index = 0; index < pageCount; index++) {
-            pages.add(page(info, bodies.get(index), options, index + 1, pageCount, area));
+            pages.add(page(bodies.get(index), options, reportTitle, printDate, index + 1, pageCount, area));
         }
         return pages;
     }
@@ -360,9 +363,8 @@ public final class PrintService {
     }
 
     private static List<Node> columnBodies(List<FieldDefinition> fields, List<RecordData> records,
-                                           PrintOptions options, PrintArea area) {
+                                           PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
-        double bodyHeight = availableBodyHeight(options, area);
         List<Double> columnWidths = printableColumnWidths(area, fields, options.columnWidthWeights());
         int index = 0;
         boolean firstPage = true;
@@ -404,9 +406,8 @@ public final class PrintService {
     }
 
     private static List<Node> rowBodies(List<FieldDefinition> fields, List<RecordData> records,
-                                        PrintOptions options, PrintArea area) {
+                                        PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
-        double bodyHeight = availableBodyHeight(options, area);
         double valueWidth = Math.max(160, area.width() - 175);
         int index = 0;
         if (records.isEmpty()) {
@@ -483,12 +484,11 @@ public final class PrintService {
     }
 
     private static void appendSummaryBody(List<Node> bodies, List<FieldDefinition> fields,
-                                          List<RecordData> records, PrintOptions options, PrintArea area) {
+                                          List<RecordData> records, PrintArea area, double bodyHeight) {
         List<Map.Entry<FieldDefinition, String>> entries = new ArrayList<>(summaries(fields, records).entrySet());
         if (entries.isEmpty()) {
             return;
         }
-        double bodyHeight = availableBodyHeight(options, area);
         double lineWidth = Math.max(80, area.width() - 16);
         int index = 0;
         int summaryPage = 1;
@@ -632,11 +632,8 @@ public final class PrintService {
         return java.util.Arrays.stream(widths).boxed().toList();
     }
 
-    private static double availableBodyHeight(PrintOptions options, PrintArea area) {
-        double reserved = PAGE_PADDING * 2;
-        if (options.showDatabaseName() || options.showPrintDate()) {
-            reserved += HEADER_RESERVE;
-        }
+    private static double availableBodyHeight(PrintOptions options, PrintArea area, double headerReserve) {
+        double reserved = PAGE_PADDING * 2 + headerReserve;
         if (options.showPageNumbers()) {
             reserved += FOOTER_RESERVE;
         }
@@ -681,7 +678,50 @@ public final class PrintService {
         return Math.max(CELL_BASE_HEIGHT, 10 + lines * TEXT_LINE_HEIGHT);
     }
 
-    private static BorderPane page(DatabaseInfo info, Node body, PrintOptions options,
+    private static HBox reportHeader(String reportTitle, String printDate) {
+        HBox header = new HBox(12);
+        header.setAlignment(Pos.CENTER_LEFT);
+        if (!reportTitle.isEmpty()) {
+            Label title = new Label(reportTitle);
+            title.setFont(Font.font(16));
+            title.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
+            title.setWrapText(true);
+            title.setMinWidth(0);
+            title.setMaxWidth(Double.MAX_VALUE);
+            title.setMinHeight(Region.USE_PREF_SIZE);
+            HBox.setHgrow(title, Priority.ALWAYS);
+            header.getChildren().add(title);
+        } else {
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+            header.getChildren().add(spacer);
+        }
+        if (!printDate.isEmpty()) {
+            Label date = new Label(printDate);
+            date.setStyle("-fx-text-fill: black;");
+            date.setMinWidth(Region.USE_PREF_SIZE);
+            header.getChildren().add(date);
+        }
+        return header;
+    }
+
+    // Measure the same header that will be printed, using the neutral CSS
+    // environment of the fixed-origin rendering path. Reserve its wrapped
+    // height before paginating record and summary bodies.
+    private static double headerReserve(String reportTitle, String printDate, PrintArea area) {
+        if (reportTitle.isEmpty() && printDate.isEmpty()) {
+            return 0;
+        }
+        HBox header = reportHeader(reportTitle, printDate);
+        Group host = new Group(header);
+        new Scene(host);
+        header.applyCss();
+        double height = header.prefHeight(Math.max(1, area.width() - 8));
+        host.getChildren().clear();
+        return Math.max(HEADER_RESERVE, Math.ceil(height) + 8);
+    }
+
+    private static BorderPane page(Node body, PrintOptions options, String reportTitle, String printDate,
                                    int pageNumber, int pageCount, PrintArea area) {
         BorderPane page = new BorderPane();
         page.setPrefSize(area.width(), area.height());
@@ -690,23 +730,8 @@ public final class PrintService {
         page.setPadding(new Insets(4));
         page.setStyle("-fx-background-color: white; -fx-text-fill: black;");
 
-        if (options.showDatabaseName() || options.showPrintDate()) {
-            HBox header = new HBox(12);
-            header.setAlignment(Pos.CENTER_LEFT);
-            if (options.showDatabaseName()) {
-                Label title = new Label(info.name());
-                title.setFont(Font.font(16));
-                title.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
-                header.getChildren().add(title);
-            }
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-            header.getChildren().add(spacer);
-            if (options.showPrintDate()) {
-                Label date = new Label("Printed " + PRINT_DATE.format(LocalDateTime.now()));
-                date.setStyle("-fx-text-fill: black;");
-                header.getChildren().add(date);
-            }
+        if (!reportTitle.isEmpty() || !printDate.isEmpty()) {
+            HBox header = reportHeader(reportTitle, printDate);
             page.setTop(header);
             BorderPane.setMargin(header, new Insets(0, 0, 8, 0));
         }

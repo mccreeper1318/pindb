@@ -397,6 +397,91 @@ class PrintServiceUiTest {
         });
     }
 
+    @Test
+    void customReportTitleIsSharedByAllPagesIncludingSummaryAndDoesNotClipDate() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition amount = new FieldDefinition(1, "Amount", FieldType.CURRENCY, 0,
+                    false, "", "", "", false, null, List.of(), SummaryType.SUM);
+            DatabaseInfo info = new DatabaseInfo(Path.of("titles.pindb"), "Household Inventory", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 14, 8, 0);
+            List<RecordData> records = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                records.add(new RecordData(i + 1, now, now, null, new LinkedHashMap<>(Map.of(1L, "12.50"))));
+            }
+            String title = "2026 Home Insurance Inventory — electronics, appliances, furniture and other household items";
+            for (PrintArrangement arrangement : PrintArrangement.values()) {
+                for (boolean landscape : List.of(false, true)) {
+                    PrintService.PrintArea area = landscape
+                            ? new PrintService.PrintArea(684, 504) : new PrintService.PrintArea(504, 684);
+                    PrintOptions options = new PrintOptions(arrangement, landscape, true, true, true,
+                            true, true, List.of(1L), Map.of(), title);
+                    List<Node> pages = PrintService.printablePages(info, List.of(amount), records, options, area);
+                    assertTrue(pages.size() >= 3);
+                    assertTrue(((BorderPane) pages.getLast()).getCenter() instanceof javafx.scene.layout.VBox);
+                    for (Node page : pages) {
+                        PrintService.withPageLayout(page, area, printable -> {
+                            BorderPane report = (BorderPane) printable;
+                            HBox header = (HBox) report.getTop();
+                            Label titleLabel = (Label) header.getChildren().getFirst();
+                            Label dateLabel = (Label) header.getChildren().getLast();
+                            assertEquals(title, titleLabel.getText());
+                            assertTrue(dateLabel.getText().startsWith("Printed "));
+                            assertTrue(titleLabel.isWrapText());
+                            assertTrue(titleLabel.getHeight() + 1 >= titleLabel.prefHeight(titleLabel.getWidth()));
+                            assertTrue(titleLabel.getBoundsInParent().getMaxX()
+                                    <= dateLabel.getBoundsInParent().getMinX() + 0.01);
+                            assertTrue(header.getBoundsInParent().getMaxX() <= area.width() + 0.01);
+                            assertTrue(header.getBoundsInParent().getMaxY()
+                                    <= report.getCenter().getBoundsInParent().getMinY() + 0.01);
+                            return null;
+                        });
+                    }
+                    var preview = PrintService.snapshotPage(pages.getFirst(), area);
+                    var fallback = PrintService.renderFallbackPage(pages.getFirst(), area);
+                    assertEquals((int) preview.getWidth(), fallback.getWidth());
+                    assertEquals((int) preview.getHeight(), fallback.getHeight());
+                }
+            }
+            assertEquals("Household Inventory", info.name());
+        });
+    }
+
+    @Test
+    void printSettingsRestoreTitleWithoutRenamingDatabase() throws Exception {
+        runOnFxThread(() -> {
+            Path directory = java.nio.file.Files.createTempDirectory("pindb-report-title-");
+            Path databasePath = directory.resolve("inventory.pindb");
+            var preferences = java.util.prefs.Preferences.userRoot().node("pindb-test/" + java.util.UUID.randomUUID());
+            try (var database = org.pindb.db.DatabaseService.create(databasePath, "Household Inventory", "",
+                    List.of(field(1, "Item", FieldType.TEXT, 0)), DatabaseView.TABLE, 10)) {
+                SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
+                var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
+                var input = (javafx.scene.control.TextField) dialog.getDialogPane().getContent().lookup("#custom-report-title");
+                assertEquals("", input.getText());
+                input.setText("  Living Room Electronics  ");
+                var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
+                PrintOptions chosen = dialog.getResultConverter().call(continueButton);
+                assertEquals("Living Room Electronics", chosen.reportTitle());
+                var returned = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields(), chosen);
+                var restored = (javafx.scene.control.TextField) returned.getDialogPane().getContent().lookup("#custom-report-title");
+                assertEquals("Living Room Electronics", restored.getText());
+                restored.clear();
+                PrintOptions blank = returned.getResultConverter().call(returned.getDialogPane().getButtonTypes().getFirst());
+                assertEquals("Household Inventory", blank.effectiveReportTitle(database.info().name()));
+                assertEquals("Household Inventory", database.info().name());
+                assertEquals(databasePath.toAbsolutePath().normalize(), database.path());
+            } finally {
+                preferences.removeNode();
+                try (var paths = java.nio.file.Files.walk(directory)) {
+                    for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        java.nio.file.Files.deleteIfExists(path);
+                    }
+                }
+            }
+        });
+    }
+
     private static Button button(Stage stage, String text) {
         return stage.getScene().getRoot().lookupAll(".button").stream()
                 .filter(node -> node instanceof Button button && button.getText().equals(text))
