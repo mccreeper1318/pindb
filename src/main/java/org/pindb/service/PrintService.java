@@ -333,7 +333,7 @@ public final class PrintService {
     }
 
     static List<Node> printablePages(DatabaseInfo info, List<FieldDefinition> allFields,
-                                             List<RecordData> records, PrintArea area, double bodyHeight) {
+                                             List<RecordData> records, PrintOptions options, PrintArea area) {
         List<FieldDefinition> fields = selectedFields(allFields, options.fieldIds());
         String reportTitle = options.effectiveReportTitle(info.name());
         String printDate = options.showPrintDate() ? "Printed " + PRINT_DATE.format(LocalDateTime.now()) : "";
