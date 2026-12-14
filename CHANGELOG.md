@@ -9,6 +9,8 @@
 - Added configurable relative column widths for printed column reports, automatically scaled to the available printable width with minimum-width protection, consistent wrapping, and matching preview/final output (Issue #142).
 
 ### Changed
+- Updated SQLite JDBC from 3.54.1.0 to 3.55.0.0 (PR #212).
+- Updated the Gradle wrapper from 9.9.3 to 9.9.4 (PR #213).
 - Refreshed PinDB application, launcher, and database file icons across Windows, macOS and Linux using the current website artwork (Issue #205).
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
