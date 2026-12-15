@@ -3,6 +3,7 @@
 ## 0.5.0
 
 ### Added
+- Added downloadable Windows x64 and macOS ARM64 CI test installers with SHA-256 checksums and reserved native versions that support sequential upgrades back to official releases (Issue #217).
 - Added optional custom report titles for printing, with database-name fallback, matching preview and final output, and title settings retained when returning from preview (Issue #143).
 - Added a page-by-page print preview using the same generated page layout as the final print job, with page count/navigation and the ability to return to print settings, make changes, and preview again before submitting the job (Issue #140).
 - Added custom print field ordering so selected report fields can be rearranged independently of the database's normal field order, with the configured order carried through preview and final printing (Issue #141).

@@ -44,7 +44,7 @@ for i in "${!versions[@]}"; do
   if [[ "$VERSION" == "$CI_APP_VERSION" ]]; then
     cp "$WORK/artifact/PinDB-$VERSION-macos-arm64.pkg" "$PKG"
   else
-    ./gradlew --no-daemon packageMacPkg "-PappVersion=$VERSION"
+    ./gradlew --no-daemon clean packageMacPkg "-PappVersion=$VERSION"
     cp "build/packages/PinDB-$VERSION-macos-arm64.pkg" "$PKG"
   fi
   bash packaging/macos/verify-package.sh "$PKG" arm64 "$ID" "$EXPECTED"

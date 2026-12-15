@@ -250,6 +250,7 @@ Linux-hosted CI runs Java/JavaFX regression tests and coverage checks without bu
 
 See:
 
+- [CI test installers](docs/ci-test-installers.md)
 - [Release process](docs/release-process.md)
 - [Update-system design](docs/update-system.md)
 - [macOS acceptance testing](docs/macos-acceptance-testing.md)

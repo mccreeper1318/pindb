@@ -5,7 +5,7 @@ From 0.5.0 Beta 5, official release packages target Windows 11 x64 and macOS App
 ## Release checklist
 
 1. Merge the intended release changes to `main`.
-2. Confirm Windows x64, macOS ARM64 and Linux-hosted Java/JavaFX regression CI are green.
+2. Confirm Windows x64, macOS ARM64 and Linux-hosted Java/JavaFX regression CI are green. Ensure the upcoming official version is the latest target in `packaging/native-version-plan.txt`; see [CI test installers](ci-test-installers.md) for how to append a new allocation.
 3. Before a stable release, complete the milestone's website release-readiness checklist on `gh-pages`.
 4. Create and push the intended release tag from the release commit. Use its exact tag as the workflow ref if manually dispatching or recovering a release; never build historical tags with newer release workflows.
 5. The release coordinator creates or validates a draft, classifies the tag as stable or prerelease, and dispatches Windows and Apple Silicon macOS package builds.
@@ -30,7 +30,7 @@ GitHub-generated source archives are additional downloads and not counted. The h
 
 ## Native package versions
 
-Installer filenames use the normalized application version. The Windows native version mapping and macOS package version mapping are defined in `build.gradle`; see [update-system.md](update-system.md) for installer upgrade constraints.
+Installer filenames and the application display use the normalized application version. From 0.5.0 Beta 5 onward, both official installers use the monotonic native counter reserved in `packaging/native-version-plan.txt`. Native metadata for historical tags is unchanged. A new release must be explicitly allocated before its tag is pushed. See [CI test installers](ci-test-installers.md) and [update-system.md](update-system.md).
 
 ## macOS release automation
 

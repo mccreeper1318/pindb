@@ -53,6 +53,29 @@ class CiHardeningRegressionTest {
     }
 
     @Test
+    void nativeCiSharesOneVersionAndUploadsOnlyArtifacts() throws Exception {
+        String coordinator = workflow(".github/workflows/native-ci.yml");
+        String macos = workflow(".github/workflows/macos-ci.yml");
+        String windows = workflow(".github/workflows/windows-ci.yml");
+        assertTrue(coordinator.contains("writeCiInstallerVersion"));
+        assertTrue(coordinator.contains("GITHUB_RUN_NUMBER"));
+        assertTrue(coordinator.contains("./.github/workflows/windows-ci.yml"));
+        assertTrue(coordinator.contains("./.github/workflows/macos-ci.yml"));
+        assertTrue(coordinator.contains("contents: read"));
+        for (String nativeWorkflow : List.of(macos, windows)) {
+            assertTrue(nativeWorkflow.contains("workflow_call:"));
+            assertTrue(nativeWorkflow.contains("CI_APP_VERSION"));
+            assertTrue(nativeWorkflow.contains("CI_NATIVE_VERSION"));
+            assertTrue(nativeWorkflow.contains("pindb-test-"));
+            assertTrue(nativeWorkflow.contains(".sha256"));
+            assertTrue(nativeWorkflow.contains("actions/upload-artifact@"));
+            assertFalse(nativeWorkflow.contains("gh release"));
+            assertFalse(nativeWorkflow.contains("contents: write"));
+        }
+        assertTrue(macos.contains("macos-installer-upgrade-smoke.sh"));
+    }
+
+    @Test
     void linuxPackageLifecycleScriptsExerciseInstallUpgradeAndRemoval() throws Exception {
         String deb = Files.readString(Path.of("scripts/deb-package-lifecycle-smoke.sh"));
         String rpm = Files.readString(Path.of("scripts/rpm-package-lifecycle-smoke.sh"));
