@@ -458,14 +458,14 @@ class PrintServiceUiTest {
                     List.of(field(1, "Item", FieldType.TEXT, 0)), DatabaseView.TABLE, 10)) {
                 SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
                 var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
-                var input = (javafx.scene.control.TextField) dialog.getDialogPane().getContent().lookup("#custom-report-title");
+                var input = (javafx.scene.control.TextField) ((javafx.scene.control.ScrollPane) dialog.getDialogPane().getContent()).getContent().lookup("#custom-report-title");
                 assertEquals("", input.getText());
                 input.setText("  Living Room Electronics  ");
                 var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
                 PrintOptions chosen = dialog.getResultConverter().call(continueButton);
                 assertEquals("Living Room Electronics", chosen.reportTitle());
                 var returned = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields(), chosen);
-                var restored = (javafx.scene.control.TextField) returned.getDialogPane().getContent().lookup("#custom-report-title");
+                var restored = (javafx.scene.control.TextField) ((javafx.scene.control.ScrollPane) returned.getDialogPane().getContent()).getContent().lookup("#custom-report-title");
                 assertEquals("Living Room Electronics", restored.getText());
                 restored.clear();
                 PrintOptions blank = returned.getResultConverter().call(returned.getDialogPane().getButtonTypes().getFirst());
@@ -492,7 +492,7 @@ class PrintServiceUiTest {
                     "Margins", "", List.of(field(1, "Item", FieldType.TEXT, 0)), DatabaseView.TABLE, 10)) {
                 SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
                 var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
-                var root = dialog.getDialogPane().getContent();
+                var root = ((javafx.scene.control.ScrollPane) dialog.getDialogPane().getContent()).getContent();
                 var preset = (javafx.scene.control.ComboBox<String>) root.lookup("#print-margin-preset");
                 var top = (javafx.scene.control.TextField) root.lookup("#print-margin-top");
                 var bottom = (javafx.scene.control.TextField) root.lookup("#print-margin-bottom");

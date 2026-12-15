@@ -92,7 +92,8 @@ Document fields store the original file inside the `.pindb` database. Embedded d
 - Portrait/landscape, headings, database names, dates, page numbers, and summaries.
 - Custom report field ordering without changing the database's normal field order.
 - Relative print column widths that automatically scale to the selected page size and orientation.
-- Print preview with page-by-page navigation before the job is submitted; preview positioning is isolated from the printable layout.
+- Custom top, bottom, left, and right print margins in inches, with Narrow (0.5 in), Normal (1 in, default), and Wide (1.5 in) presets.
+- Full-sheet print preview shows effective margins after applying printer minimums; column widths and pagination adjust to the available area.
 - Return from preview to print settings, adjust the layout, and preview again.
 - Printing of the currently visible searched/filtered result set.
 

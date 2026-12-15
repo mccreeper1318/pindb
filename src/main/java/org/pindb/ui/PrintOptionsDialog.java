@@ -14,6 +14,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Spinner;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.layout.GridPane;
@@ -271,7 +272,11 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(orderButtons, 0, 16, 2, 1);
         GridPane.setHgrow(reportTitle, Priority.ALWAYS);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
-        getDialogPane().setContent(grid);
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(580);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        getDialogPane().setContent(scroll);
         getDialogPane().setPrefWidth(680);
 
         setResultConverter(button -> {
