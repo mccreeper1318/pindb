@@ -575,7 +575,7 @@
     <div class="shell trust-row" aria-label="PinDB highlights">
       <div><strong>Local-first</strong>No hosted database required</div>
       <div><strong>Portable</strong>One .pindb file you control</div>
-      <div><strong>Cross-platform</strong>Windows, macOS & Linux</div>
+      <div><strong>Cross-platform</strong>Windows x64 & Apple Silicon</div>
       <div><strong>Private by default</strong>Your database stays local</div>
     </div>
 
@@ -621,7 +621,7 @@
         <div class="section-head reading">
           <div class="eyebrow">Download</div>
           <h2>Pick your platform.</h2>
-          <p>Native packages include PinDB's Java runtime. The current stable release is detected from GitHub automatically.</p>
+          <p>Native packages include PinDB's Java runtime. The current stable release is detected from GitHub automatically. Starting with 0.5.0 Beta 5, official support is limited to Windows x64 and Apple Silicon macOS.</p>
         </div>
 
         <div class="release-meta">
@@ -631,30 +631,17 @@
 
         <div class="platform-list">
           <div class="platform-row">
-            <div><h3>Windows</h3><p>64-bit per-user installer</p></div>
+            <div><h3>Windows</h3><p>Windows 11 x64 per-user installer</p></div>
             <div><a class="small-link" id="windows-checksum" href="https://github.com/mccreeper1318/pindb/releases">Checksum & release details</a></div>
             <a class="btn btn-primary" id="windows-download" href="https://github.com/mccreeper1318/pindb/releases">Download .exe</a>
           </div>
           <div class="platform-row">
-            <div><h3>macOS</h3><p>Apple Silicon and Intel packages</p></div>
-            <div><a class="small-link" href="#macos-install">Which Mac package?</a></div>
-            <button class="btn btn-primary" id="mac-package-toggle" type="button" aria-expanded="false" aria-controls="mac-package-options">Choose package</button>
-            <div class="mac-package-options" id="mac-package-options">
-              <a class="btn btn-primary" id="mac-arm-download" href="https://github.com/mccreeper1318/pindb/releases">Apple Silicon · ARM64</a>
-              <a class="btn btn-primary" id="mac-x64-download" href="https://github.com/mccreeper1318/pindb/releases">Intel · x64</a>
-            </div>
-          </div>
-          <div class="platform-row">
-            <div><h3>Debian family</h3><p>Debian, Ubuntu, Linux Mint & related</p></div>
-            <div><a class="small-link" id="deb-checksum" href="https://github.com/mccreeper1318/pindb/releases">Checksum & release details</a></div>
-            <a class="btn btn-primary" id="deb-download" href="https://github.com/mccreeper1318/pindb/releases">Download .deb</a>
-          </div>
-          <div class="platform-row">
-            <div><h3>Fedora family</h3><p>Fedora Workstation & traditional RPM systems</p></div>
-            <div><a class="small-link" id="rpm-checksum" href="https://github.com/mccreeper1318/pindb/releases">Checksum & release details</a></div>
-            <a class="btn btn-primary" id="rpm-download" href="https://github.com/mccreeper1318/pindb/releases">Download .rpm</a>
+            <div><h3>macOS</h3><p>Apple Silicon (ARM64)</p></div>
+            <div><a class="small-link" id="mac-arm-checksum" href="https://github.com/mccreeper1318/pindb/releases">Checksum &amp; release details</a></div>
+            <a class="btn btn-primary" id="mac-arm-download" href="https://github.com/mccreeper1318/pindb/releases">Download .pkg</a>
           </div>
         </div>
+        <p class="release-status">Intel Mac and Linux packages are historical only. <a href="https://github.com/mccreeper1318/pindb/releases" style="color:inherit;text-decoration:underline;">Browse previous releases</a>. Existing databases are not affected.</p>
         <p class="release-status" id="release-status">Looking up current GitHub release assets…</p>
       </div>
     </section>
@@ -687,36 +674,21 @@ Get-Content .\PinDB-&lt;version&gt;-windows-x64.exe.sha256</pre>
           </details>
 
           <details id="macos-install">
-            <summary>macOS package choice & verification</summary>
+            <summary>macOS Apple Silicon install & verification</summary>
             <div class="detail-body">
-              <p>Use <code>-macos-arm64.pkg</code> for Apple Silicon and <code>-macos-x64.pkg</code> for Intel Macs.</p>
+              <p>Use <code>-macos-arm64.pkg</code> on Apple Silicon Macs.</p>
               <div class="actions">
                 <a class="btn btn-secondary" id="mac-arm-guide-download" href="https://github.com/mccreeper1318/pindb/releases">Apple Silicon package</a>
-                <a class="btn btn-secondary" id="mac-x64-guide-download" href="https://github.com/mccreeper1318/pindb/releases">Intel package</a>
               </div>
-              <pre>shasum -a 256 -c PinDB-&lt;version&gt;-macos-arm64.pkg.sha256
-# or
-shasum -a 256 -c PinDB-&lt;version&gt;-macos-x64.pkg.sha256</pre>
+              <pre>shasum -a 256 -c PinDB-&lt;version&gt;-macos-arm64.pkg.sha256</pre>
               <p>Application data uses native macOS locations under <code>~/Library/Application Support/PinDB</code> and <code>~/Library/Caches/PinDB</code>.</p>
             </div>
           </details>
 
           <details>
-            <summary>Debian / Ubuntu / Mint install</summary>
+            <summary>Historical Intel Mac and Linux packages</summary>
             <div class="detail-body">
-              <pre>sha256sum -c downloaded-package.deb.sha256
-sudo apt install ./pindb_*_amd64.deb</pre>
-              <p>On supported traditional Debian-family systems, PinDB can verify and hand an update to its packaged privileged helper and the native package manager.</p>
-            </div>
-          </details>
-
-          <details>
-            <summary>Fedora install & Atomic note</summary>
-            <div class="detail-body">
-              <p>Traditional Fedora:</p>
-              <pre>sha256sum -c downloaded-package.rpm.sha256
-sudo dnf install ./pindb-*.x86_64.rpm</pre>
-              <p>Fedora Atomic variants such as Silverblue or Kinoite require manual <code>rpm-ostree</code> layering and a reboot.</p>
+              <p>Official Intel Mac, Debian and Fedora installers end with 0.5.0 Beta 4. Older releases remain available from <a href="https://github.com/mccreeper1318/pindb/releases">GitHub Releases</a>. New source builds on other platforms are unofficial and are not guaranteed to receive updates.</p>
             </div>
           </details>
 
@@ -737,7 +709,7 @@ sudo dnf install ./pindb-*.x86_64.rpm</pre>
           <details>
             <summary>Build PinDB from source</summary>
             <div class="detail-body">
-              <p>PinDB uses the Gradle wrapper and Java 25. Native packaging also requires the platform's normal packaging tools.</p>
+              <p>PinDB uses the Gradle wrapper and Java 25. Official packaging targets Windows x64 and Apple Silicon; source builds on other platforms are unofficial.</p>
               <pre>git clone https://github.com/mccreeper1318/pindb.git
 cd pindb
 git switch dev</pre>
@@ -790,7 +762,7 @@ git switch dev</pre>
         </div>
 
         <div class="warning">
-          <strong>Current limitations:</strong> built-in database encryption is not yet available; package signing/trust prompts can vary by platform and release; immutable Linux distributions may require manual package-management steps; and embedded previews are intended for convenient inspection rather than full office-suite fidelity.
+          <strong>Current limitations:</strong> built-in database encryption is not yet available; package signing/trust prompts can vary by platform and release; Intel Mac and Linux packages are historical only; and embedded previews are intended for convenient inspection rather than full office-suite fidelity.
         </div>
 
         <div class="resource-row">
@@ -828,15 +800,6 @@ git switch dev</pre>
         }));
       }
 
-      const macPackageToggle = document.getElementById('mac-package-toggle');
-      const macPackageOptions = document.getElementById('mac-package-options');
-      if (macPackageToggle && macPackageOptions) {
-        macPackageToggle.addEventListener('click', () => {
-          const open = macPackageOptions.classList.toggle('open');
-          macPackageToggle.setAttribute('aria-expanded', String(open));
-        });
-      }
-
       const repo = 'mccreeper1318/pindb';
       const releases = `https://github.com/${repo}/releases`;
       const api = `https://api.github.com/repos/${repo}/releases?per_page=30`;
@@ -849,16 +812,13 @@ git switch dev</pre>
         switch (kind) {
           case 'windows': return findAsset(release, n => n.endsWith('-windows-x64.exe'));
           case 'mac-arm': return findAsset(release, n => n.endsWith('-macos-arm64.pkg'));
-          case 'mac-x64': return findAsset(release, n => n.endsWith('-macos-x64.pkg'));
-          case 'deb': return findAsset(release, n => n.endsWith('.deb') && /(?:amd64|x86_64)/.test(n));
-          case 'rpm': return findAsset(release, n => n.endsWith('.rpm') && /(?:x86_64|amd64)/.test(n));
           default: return null;
         }
       }
       function checksumFor(release, asset, platform) {
         if (!asset) return null;
         const exact = `${asset.name}.sha256`.toLowerCase();
-        const aggregate = platform === 'windows' ? 'checksums-windows.sha256' : platform === 'mac' ? 'checksums-macos.sha256' : 'checksums-linux.sha256';
+        const aggregate = platform === 'windows' ? 'checksums-windows.sha256' : 'checksums-macos.sha256';
         return findAsset(release, n => n === exact) || findAsset(release, n => n === aggregate) || findAsset(release, n => n === 'checksums.sha256');
       }
       function setLink(id, asset, fallbackLabel) {
@@ -885,19 +845,11 @@ git switch dev</pre>
 
           const windows = packageFor(stable, 'windows');
           const macArm = packageFor(stable, 'mac-arm');
-          const macX64 = packageFor(stable, 'mac-x64');
-          const deb = packageFor(stable, 'deb');
-          const rpm = packageFor(stable, 'rpm');
           setLink('windows-download', windows, 'View releases');
           setLink('mac-arm-download', macArm, 'View Apple Silicon releases');
-          setLink('mac-x64-download', macX64, 'View Intel releases');
           setLink('mac-arm-guide-download', macArm, 'View Apple Silicon releases');
-          setLink('mac-x64-guide-download', macX64, 'View Intel releases');
-          setLink('deb-download', deb, 'View releases');
-          setLink('rpm-download', rpm, 'View releases');
           setChecksum('windows-checksum', stable, windows, 'windows');
-          setChecksum('deb-checksum', stable, deb, 'linux');
-          setChecksum('rpm-checksum', stable, rpm, 'linux');
+          setChecksum('mac-arm-checksum', stable, macArm, 'mac');
           document.getElementById('release-status').textContent = 'Live release information loaded from GitHub. Downloads remain tied to published release assets and checksums.';
         })
         .catch(() => {
