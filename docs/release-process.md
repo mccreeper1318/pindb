@@ -1,82 +1,40 @@
 # Release process
 
-PinDB 0.3 publishes native installers for Windows 11, Debian-family Linux, Fedora-family Linux, and macOS on both Apple Silicon and Intel.
+From 0.5.0 Beta 5, official release packages target Windows 11 x64 and macOS Apple Silicon ARM64. Intel Mac and Linux packages from earlier tags remain available; their original release workflows are historical.
 
 ## Release checklist
 
 1. Merge the intended release changes to `main`.
-2. Confirm the platform CI matrix is green on the release commit:
-   - Windows x64
-   - Debian package build/tests
-   - Fedora RPM build/tests
-   - macOS Apple Silicon (`macos-15`)
-   - macOS Intel (`macos-15-intel`)
-3. Create a GitHub Release targeting `main` with a supported tag such as `0.3`, `v0.3.1`, or `0.3-beta.5`.
-4. Mark the GitHub Release as a **pre-release** when the tag contains a prerelease suffix such as `-beta.5`. Stable tags must be normal releases.
-5. Add the matching consolidated changelog notes to the release description and publish the GitHub Release.
-6. Publishing the release triggers independent native release workflows:
-   - Ubuntu builds and verifies the self-contained `.deb`.
-   - Fedora builds and verifies the self-contained `.rpm`.
-   - Windows builds and verifies the x64 `.exe`.
-   - Apple Silicon macOS builds and verifies the ARM64 `.pkg`.
-   - Intel macOS builds and verifies the x64 `.pkg`.
-7. Each native package receives a package-specific `.sha256` file.
-8. Confirm the complete expected asset set is attached to the GitHub Release.
-9. Verify the published checksum for each package before installation testing.
-10. Test fresh installation and the in-application update path on the supported platform matrix before broadly announcing the release.
+2. Confirm Windows x64, macOS ARM64 and Linux-hosted Java/JavaFX regression CI are green.
+3. Before a stable release, complete the milestone's website release-readiness checklist on `gh-pages`.
+4. Create and push the intended release tag from the release commit. Use its exact tag as the workflow ref if manually dispatching or recovering a release; never build historical tags with newer release workflows.
+5. The release coordinator creates or validates a draft, classifies the tag as stable or prerelease, and dispatches Windows and Apple Silicon macOS package builds.
+6. Each native build verifies the installer and generates its package-specific SHA-256 checksum.
+7. The coordinator waits for both builds to succeed and checks the exact expected asset names and all checksums before publishing the draft.
+8. Add the matching consolidated changelog notes to the release description; verify published download links and test installation and in-application updates on both supported platforms before broadly announcing the release.
 
-The Gradle application version is supplied from the normalized release tag rather than duplicated permanently in source files.
+The Gradle application version is supplied from the normalized release tag.
 
-## Expected 0.3 release assets
+## Expected release assets
 
-A complete 0.3 native release contains 10 package/checksum assets:
+A complete release contains exactly four native package/checksum assets:
 
 ```text
 PinDB-<version>-windows-x64.exe
 PinDB-<version>-windows-x64.exe.sha256
-
-pindb_<debian-version>_amd64.deb
-pindb_<debian-version>_amd64.deb.sha256
-
-pindb-<rpm-version>.x86_64.rpm
-pindb-<rpm-version>.x86_64.rpm.sha256
-
 PinDB-<version>-macos-arm64.pkg
 PinDB-<version>-macos-arm64.pkg.sha256
-PinDB-<version>-macos-x64.pkg
-PinDB-<version>-macos-x64.pkg.sha256
 ```
 
-The GitHub-generated source archives are additional release downloads and are not counted in the 10 native package/checksum assets.
+GitHub-generated source archives are additional downloads and not counted. The historical package assets are not deleted.
 
 ## Native package versions
 
-For a prerelease such as `0.3-beta.5`:
-
-- Application/release version: `0.3-beta.5`
-- Windows filename version: `0.3-beta.5`
-- macOS filename version: `0.3-beta.5`
-- Debian package version: `0.3-0~beta.5`
-- RPM package version-release: `0.3-0.beta.5`
-
-For a stable release such as `0.3`:
-
-- Application/release version: `0.3`
-- Windows filename version: `0.3`
-- macOS filename version: `0.3`
-- Debian package version: `0.3-1`
-- RPM package version-release: `0.3-1`
-
-The lower Linux prerelease package release ensures that the stable package is considered newer by both package families.
+Installer filenames use the normalized application version. The Windows native version mapping and macOS package version mapping are defined in `build.gradle`; see [update-system.md](update-system.md) for installer upgrade constraints.
 
 ## macOS release automation
 
-The macOS release workflow runs on the two native GitHub-hosted Mac architectures:
-
-- `macos-15` → Apple Silicon / ARM64
-- `macos-15-intel` → Intel / x86_64
-
-Each job:
+The macOS release workflow runs on `macos-15` (Apple Silicon / ARM64). The build job:
 
 1. Checks out the exact `refs/tags/<release-tag>` ref rather than a similarly named branch.
 2. Uses Java 25.
@@ -86,11 +44,11 @@ Each job:
 6. Generates and verifies the package-specific SHA-256 file.
 7. Uploads the PKG/checksum pair as a workflow artifact.
 
-The final publishing job receives release-write permission only after both native builds succeed. Build jobs themselves use read-only repository access and do not retain checkout credentials.
+The final publishing job receives release-write permission only after the native build succeeds. Build jobs themselves use read-only repository access and do not retain checkout credentials.
 
 When rebuilding an existing release, the macOS publisher performs a staged transactional swap instead of destructively using `--clobber`:
 
-- all four replacement Mac assets are uploaded under non-canonical temporary names;
+- both replacement Mac assets are uploaded under non-canonical temporary names;
 - GitHub-side digest and size are verified before existing canonical assets are touched;
 - old assets are retained as temporary backups;
 - checksum assets are promoted before their matching packages so clients do not see a package without a checksum;
@@ -98,11 +56,11 @@ When rebuilding an existing release, the macOS publisher performs a staged trans
 - failures, interruptions, and termination signals trigger rollback logic;
 - same-tag macOS release runs are serialized to avoid concurrent replacement of the same assets.
 
-Temporary/backup Mac asset names intentionally do not match the updater's canonical `-macos-arm64.pkg` / `-macos-x64.pkg` suffixes, so the application ignores them during a replacement transaction.
+Temporary/backup Mac asset names intentionally do not match the updater's canonical `-macos-arm64.pkg` suffixes, so the application ignores them during a replacement transaction.
 
 ## macOS signing and notarization status
 
-PinDB 0.3 macOS PKGs are currently **unsigned and not notarized**. This is an intentional current limitation, not a build failure.
+PinDB macOS PKGs are currently **unsigned and not notarized**. This is an intentional current limitation, not a build failure.
 
 Release notes and the website must make this limitation visible before download. Users should be told to:
 
@@ -114,11 +72,11 @@ Release notes and the website must make this limitation visible before download.
 
 ## Release acceptance
 
-Before a stable 0.3 release is considered ready:
+Before a stable release is considered ready:
 
-- all native CI jobs must be green;
-- all expected release assets and checksums must be present;
-- the website live release lookup must identify the correct Windows, Linux, Apple Silicon Mac, and Intel Mac assets;
-- the macOS manual acceptance checklist in `docs/macos-acceptance-testing.md` must be completed on both architectures;
-- a real beta-to-beta macOS update must succeed on both architectures;
-- any remaining platform-specific limitations must be documented in the release notes, README, and website.
+- all supported native CI jobs and Linux-hosted regression checks must be green;
+- the website review and any necessary updates must be completed before publication;
+- the Apple Silicon manual acceptance checklist and Windows install/update checks must pass;
+- remaining platform-specific limitations must be documented in the release notes, README and website.
+
+After publication, verify the two published installers, both checksums, and the website download links. Historical packages remain available but are no longer supported.

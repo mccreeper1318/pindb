@@ -1,4 +1,6 @@
-# PinDB 0.1 user guide
+# PinDB user guide
+
+Starting with 0.5.0 Beta 5, official installers and updates are available only for Windows x64 and Apple Silicon macOS. Earlier Intel Mac and Linux packages remain available on GitHub Releases. Existing databases are not removed by this support change.
 
 ## Launcher
 

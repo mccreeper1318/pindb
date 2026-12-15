@@ -158,6 +158,24 @@ class UpdateServiceTest {
                 .supportsCurrentArchitecture());
     }
 
+    @Test void officialUpdateSupportIsLimitedToWindowsX64AndAppleSilicon() {
+        LinuxDistribution linux = LinuxDistribution.detect("Linux", "ID=debian");
+        LinuxDistribution mac = LinuxDistribution.detect("Mac OS X", "");
+        LinuxDistribution windows = LinuxDistribution.detect("Windows 11", "");
+        assertTrue(new UpdateService(null, mac, SystemArchitecture.AARCH64, OperatingSystem.MACOS)
+                .supportsCurrentArchitecture());
+        for (UpdateService unsupported : List.of(
+                new UpdateService(null, mac, SystemArchitecture.X86_64, OperatingSystem.MACOS),
+                new UpdateService(null, windows, SystemArchitecture.AARCH64, OperatingSystem.WINDOWS),
+                new UpdateService(null, linux, SystemArchitecture.X86_64, OperatingSystem.LINUX),
+                new UpdateService(null, linux, SystemArchitecture.AARCH64, OperatingSystem.LINUX))) {
+            assertTrue(!unsupported.supportsCurrentArchitecture());
+            assertTrue(unsupported.selectUpdate(
+                    List.of(release("0.5.0", false, false, "Stable", true)),
+                    Version.parse("0.5.0-beta.4"), true).isEmpty());
+        }
+    }
+
     @Test void macUpdateSelectionRejectsUnmarkedPackageArchitecture() {
         assertTrue(UpdateService.selectPackage(
                 List.of(asset("PinDB-0.3-macos.pkg")),
