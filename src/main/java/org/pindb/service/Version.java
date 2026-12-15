@@ -56,6 +56,12 @@ public final class Version implements Comparable<Version> {
         return !prerelease.isEmpty();
     }
 
+    public boolean isInternalBuild() {
+        return !prerelease.isEmpty() && (prerelease.getFirst().equalsIgnoreCase("ci")
+                || prerelease.getFirst().equalsIgnoreCase("dev")
+                || prerelease.stream().anyMatch("test"::equalsIgnoreCase));
+    }
+
     @Override
     public int compareTo(Version other) {
         int max = Math.max(numbers.size(), other.numbers.size());

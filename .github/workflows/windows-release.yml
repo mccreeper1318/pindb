@@ -38,6 +38,8 @@ jobs:
           $raw = $env:RELEASE_TAG
           $version = $raw -replace '^v\.?', ''
           if ($version -notmatch '^\d+\.\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?$') { throw "Invalid PinDB release tag: $raw" }
+          if ($version -match '\.test\.|-ci(?:\.|$)|-dev$') { throw 'Internal test versions must never be published.' }
+          if ($env:GITHUB_REF -ne "refs/tags/$raw") { throw "Select the exact release tag as the workflow ref: $raw" }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Check out release tag

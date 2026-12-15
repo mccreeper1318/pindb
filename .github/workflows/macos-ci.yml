@@ -1,18 +1,21 @@
 name: macOS CI
 
 on:
-  push:
-    branches:
-      - dev
-      - main
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      app_version:
+        required: true
+        type: string
+      native_version:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 env:
-  CI_APP_VERSION: 0.0.0-ci
+  CI_APP_VERSION: ${{ inputs.app_version }}
+  CI_NATIVE_VERSION: ${{ inputs.native_version }}
 
 jobs:
   macos-test-and-package:
@@ -59,7 +62,8 @@ jobs:
         run: |
           set -euo pipefail
           PKG="build/packages/PinDB-${CI_APP_VERSION}-macos-${{ matrix.release_arch }}.pkg"
-          bash packaging/macos/verify-package.sh "$PKG" "${{ matrix.release_arch }}" "org.pindb.PinDB"
+          bash packaging/macos/verify-package.sh "$PKG" "${{ matrix.release_arch }}" "org.pindb.PinDB" "$CI_NATIVE_VERSION"
+          (cd build/packages && shasum -a 256 "$(basename "$PKG")" > "$(basename "$PKG").sha256" && shasum -a 256 -c "$(basename "$PKG").sha256")
 
       - name: Upload test report
         if: always()
@@ -69,9 +73,16 @@ jobs:
           path: build/reports/tests/test
           if-no-files-found: ignore
 
+      - name: Smoke-test macOS native installer upgrades
+        shell: bash
+        run: bash scripts/macos-installer-upgrade-smoke.sh
+
       - name: Upload macOS PKG
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pindb-macos-${{ matrix.release_arch }}
-          path: build/packages/PinDB-${{ env.CI_APP_VERSION }}-macos-${{ matrix.release_arch }}.pkg
+          name: pindb-test-${{ inputs.app_version }}-macos-${{ matrix.release_arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            build/packages/PinDB-${{ inputs.app_version }}-macos-${{ matrix.release_arch }}.pkg
+            build/packages/PinDB-${{ inputs.app_version }}-macos-${{ matrix.release_arch }}.pkg.sha256
           if-no-files-found: error
+          retention-days: 14

@@ -1,14 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ "$#" -ne 3 ]]; then
-  echo "Usage: verify-package.sh <pkg> <arm64|x64> <package-identifier>" >&2
+if [[ "$#" -lt 3 || "$#" -gt 4 ]]; then
+  echo "Usage: verify-package.sh <pkg> <arm64|x64> <package-identifier> [expected-native-version]" >&2
   exit 64
 fi
 
 PKG="$1"
 EXPECTED_ARCH="$2"
 EXPECTED_IDENTIFIER="$3"
+EXPECTED_VERSION="${4:-}"
 
 case "$EXPECTED_ARCH" in
   arm64)
@@ -104,13 +105,34 @@ if ! find "$EXPANDED" -type f -name PackageInfo -exec grep -lF "identifier=\"$EX
   exit 1
 fi
 
-python3 - "$INFO_PLIST" "$EXPECTED_IDENTIFIER" <<'PY'
+python3 - "$INFO_PLIST" "$EXPECTED_IDENTIFIER" "$EXPECTED_VERSION" "$EXPANDED" <<'PY'
 import plistlib
 import sys
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
-plist_path, expected_identifier = sys.argv[1:]
+plist_path, expected_identifier, expected_version, expanded_path = sys.argv[1:]
 with open(plist_path, "rb") as handle:
     plist = plistlib.load(handle)
+
+if expected_version:
+    actual_version = plist.get("CFBundleVersion")
+    if actual_version != expected_version:
+        raise SystemExit(f"Unexpected CFBundleVersion: {actual_version!r}; expected {expected_version!r}")
+    receipts = [ET.parse(path).getroot() for path in Path(expanded_path).rglob("PackageInfo")]
+    versions = [p.get("version") for p in receipts if p.get("identifier") == expected_identifier]
+    # JDK 25 jpackage emits a component receipt with version "0" even
+    # when the application bundle has the requested --app-version.
+    # Preserve the exact identity and bundle version checks. Do not treat
+    # arbitrary receipt versions as valid or confuse receipt metadata with
+    # CFBundleVersion. The installer smoke test verifies actual upgrades.
+    if len(versions) != 1 or versions[0] not in ("0", expected_version):
+        raise SystemExit(
+            f"Unexpected native PKG version(s): {versions!r}; expected "
+            f"one jpackage component receipt (0 or {expected_version!r})"
+        )
+    print(f"Verified application bundle version: {actual_version}")
+    print(f"Verified component receipt version: {versions[0]}")
 
 bundle_identifier = plist.get("CFBundleIdentifier")
 if bundle_identifier != expected_identifier:

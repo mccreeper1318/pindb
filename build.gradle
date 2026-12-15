@@ -42,7 +42,7 @@ def nativeThreePartVersion = { String numericVersion ->
 // MSI compares only three numeric components. Reserve a band for each patch,
 // with prereleases below stable and stable hotfixes above it. The new mapping
 // also exceeds previously published Windows metadata for the same version.
-def windowsNativeVersion = { String version ->
+def legacyWindowsNativeVersion = { String version ->
     def parts = version.split('-', 2)
     def numeric = parts[0].tokenize('.')
     nativeThreePartVersion(parts[0]) // retain numeric and hotfix validation
@@ -77,6 +77,96 @@ def windowsNativeVersion = { String version ->
     }
     return "${major}.${minor}.${build}"
 }
+// New official versions and CI installers share a monotonic, three-component
+// native counter. 2.0.0 is above every published 0.5.0-beta.4 native version.
+// The append-only plan reserves disjoint intervals and keeps old mappings intact.
+// Application versions remain semantic; native versions are installer metadata.
+def releaseKey = { String value ->
+    def match = value =~ /^(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-(alpha|beta|rc)\.(\d+))?$/
+    if (!match.matches()) throw new GradleException("Invalid planned release version: ${value}")
+    def m = match[0]
+    int hotfix = (m[4] ?: '0').toInteger()
+    if (hotfix > 99 || (hotfix != 0 && m[5] != null)) {
+        throw new GradleException("Invalid planned hotfix: ${value}")
+    }
+    def stage = m[5] == null ? 3 : ['alpha': 0, 'beta': 1, 'rc': 2][m[5]]
+    int sequence = (m[6] ?: '0').toInteger()
+    if (m[5] != null && sequence < 1) throw new GradleException("Invalid prerelease sequence: ${value}")
+    return [m[1].toInteger(), m[2].toInteger(), (m[3] ?: '0').toInteger(), hotfix, stage, sequence]
+}
+def compareKeys = { List<Integer> a, List<Integer> b ->
+    for (int i = 0; i < a.size(); i++) {
+        int cmp = a[i] <=> b[i]
+        if (cmp != 0) return cmp
+    }
+    return 0
+}
+def nativeCounterVersion = { long ordinal ->
+    if (ordinal < 20001L || ordinal > 2559999L) {
+        throw new GradleException("Native installer counter exhausted: ${ordinal}")
+    }
+    return "${ordinal.intdiv(10000L)}.${(ordinal % 10000L).intdiv(100L)}.${ordinal % 100L}".toString()
+}
+def versionPlanFile = file('packaging/native-version-plan.txt')
+def releasePlans = []
+def historicalCutoff = releaseKey('0.5.0-beta.4')
+def lastKey = historicalCutoff
+long lastNative = 20000L
+long lastFirstRun = 0L
+versionPlanFile.readLines('UTF-8').each { line ->
+    if (!line.trim() || line.startsWith('#')) return
+    def fields = line.split('\\|', -1)
+    if (fields.length != 4 || fields.drop(1).any { !(it ==~ /[1-9][0-9]*/) }) {
+        throw new GradleException("Invalid native version plan row: ${line}")
+    }
+    def target = fields[0]
+    def key = releaseKey(target)
+    long firstRun = fields[1].toLong()
+    long start = fields[2].toLong()
+    long slots = fields[3].toLong()
+    if (compareKeys(key, lastKey) <= 0 || firstRun <= lastFirstRun ||
+            start <= lastNative || slots > 10000L || start > 2559999L - slots) {
+        throw new GradleException("Overlapping, non-monotonic or exhausted native version plan: ${line}")
+    }
+    def numeric = target.split('-', 2)[0]
+    def suffix = target.contains('-') ? target.split('-', 2)[1].split('\\.') : null
+    // A test before beta.N is beta.(N-1).test.K, not beta.N.test.K
+    // (the latter would sort AFTER the intended official release).
+    def prefix = suffix == null ? "${numeric}-rc.2147483647.test" :
+            "${numeric}-${suffix[0]}.${suffix[1].toInteger() - 1}.test"
+    def prefixKey = key.toList()
+    prefixKey[4] = suffix == null ? 2 : key[4]
+    prefixKey[5] = suffix == null ? Integer.MAX_VALUE : key[5] - 1
+    if (compareKeys(prefixKey, lastKey) < 0) {
+        throw new GradleException("Test version range is not newer than the preceding release: ${line}")
+    }
+    releasePlans.add([target: target, firstRun: firstRun, start: start, slots: slots, prefix: prefix.toString()])
+    lastKey = key
+    lastNative = start + slots
+    lastFirstRun = firstRun
+}
+if (releasePlans.isEmpty()) throw new GradleException('No native version plan is configured.')
+
+def plannedNativeVersion = { String value ->
+    def official = releasePlans.find { it.target == value }
+    if (official != null) return nativeCounterVersion(official.start + official.slots)
+    def plan = releasePlans.find { value.startsWith(it.prefix + '.') }
+    if (plan != null) {
+        def sequence = value.substring(plan.prefix.length() + 1)
+        if (!(sequence ==~ /[1-9][0-9]*/) || sequence.length() > 5) {
+            throw new GradleException("Invalid test installer sequence: ${value}")
+        }
+        long slot = sequence.toLong()
+        if (slot > plan.slots) throw new GradleException("Test installer range exhausted: ${value}")
+        return nativeCounterVersion(plan.start + slot - 1)
+    }
+    if (value ==~ /\d+\.\d+(?:\.\d+){0,2}-(?:dev|ci(?:\.\d+)?)/) return null
+    if (compareKeys(releaseKey(value), historicalCutoff) <= 0) return null
+    throw new GradleException("No native installer version allocated for ${value}. Append the next release plan before building it.")
+}
+def windowsNativeVersion = { String value ->
+    plannedNativeVersion(value) ?: legacyWindowsNativeVersion(value)
+}
 def windowsPackageAppVersion = { windowsNativeVersion(semanticVersion) }
 // 0.3.2 starts a new Windows installer lineage so legacy custom-location installs
 // are never automatically removed while migrating to the isolated application directory.
@@ -101,11 +191,15 @@ def macResourceScript = file('packaging/macos/prepare-resources.sh')
 def macIconFile = layout.buildDirectory.file('jpackage/macos/PinDB.icns')
 def macDocumentIconFile = layout.buildDirectory.file('jpackage/macos/PinDBDocument.icns')
 def macAssociationsFile = layout.buildDirectory.file('jpackage/macos/pindb-file-associations.properties')
-def macPackageAppVersion = {
-    def nativeParts = nativeThreePartVersion(packageAppVersion).tokenize('.')
+def legacyMacNativeVersion = { String value ->
+    def nativeParts = nativeThreePartVersion(value.split('-', 2)[0]).tokenize('.')
     int adjustedMajor = Integer.parseInt(nativeParts[0]) + 1
     return ([adjustedMajor.toString()] + nativeParts.drop(1)).join('.')
 }
+def macNativeVersion = { String value ->
+    plannedNativeVersion(value) ?: legacyMacNativeVersion(value)
+}
+def macPackageAppVersion = { macNativeVersion(semanticVersion) }
 
 repositories { mavenCentral() }
 
@@ -161,15 +255,68 @@ tasks.register('verifyNativePackageVersionMapping') {
             '0.3.2-ci.1': '0.3.2000', '0.0.0-ci': '0.0.0', '0.0.0-dev': '0.0.0'
         ]
         expected.each { release, nativeVersion ->
-            if (windowsNativeVersion(release) != nativeVersion) {
+            if (legacyWindowsNativeVersion(release) != nativeVersion) {
                 throw new GradleException("Unexpected Windows native version for ${release}")
             }
         }
         ['0.5.0-beta.0', '0.5.0-beta.400', '0.5.0.1-beta.1', '0.5.65', '0.5.0-unknown.1'].each { release ->
             boolean rejected = false
-            try { windowsNativeVersion(release) } catch (GradleException ignored) { rejected = true }
+            try { legacyWindowsNativeVersion(release) } catch (GradleException ignored) { rejected = true }
             if (!rejected) throw new GradleException("Invalid Windows version accepted: ${release}")
         }
+        if (windowsNativeVersion('0.5.0-beta.4') != '0.5.104' ||
+                macNativeVersion('0.5.0-beta.4') != '1.5.0') {
+            throw new GradleException('Published Beta 4 native versions changed.')
+        }
+        def first = releasePlans.first()
+        if (first.target != '0.5.0-beta.5' || first.start != 20001L || first.slots != 999L ||
+                first.firstRun != 1L || first.prefix != '0.5.0-beta.4.test') {
+            throw new GradleException('The first published/test installer allocation must never change.')
+        }
+        releasePlans.each { plan ->
+            def a = plan.prefix + '.1'
+            def z = plan.prefix + '.' + plan.slots
+            [a, z, plan.target].each { value ->
+                if (windowsNativeVersion(value) != macNativeVersion(value)) {
+                    throw new GradleException("Native version differs across supported platforms: ${value}")
+                }
+            }
+            if (windowsNativeVersion(a) != nativeCounterVersion(plan.start) ||
+                    windowsNativeVersion(z) != nativeCounterVersion(plan.start + plan.slots - 1) ||
+                    windowsNativeVersion(plan.target) != nativeCounterVersion(plan.start + plan.slots)) {
+                throw new GradleException("Invalid native installer interval: ${plan.target}")
+            }
+            [plan.prefix + '.0', plan.prefix + '.01', plan.prefix + '.' + (plan.slots + 1)].each { value ->
+                boolean rejected = false
+                try { plannedNativeVersion(value) } catch (GradleException ignored) { rejected = true }
+                if (!rejected) throw new GradleException("Invalid test version accepted: ${value}")
+            }
+        }
+    }
+}
+
+tasks.register('writeCiInstallerVersion') {
+    group = 'distribution'
+    description = 'Allocates the shared application and native versions for a CI workflow run.'
+    def output = layout.buildDirectory.file('ci-installer-version.txt')
+    def runNumber = providers.gradleProperty('ciRunNumber')
+    inputs.file(versionPlanFile)
+    inputs.property('ciRunNumber', runNumber.orElse(''))
+    outputs.file(output)
+    doLast {
+        def plan = releasePlans.last()
+        def raw = runNumber.orNull
+        if (raw == null || !(raw ==~ /[1-9][0-9]*/)) {
+            throw new GradleException('Supply the shared workflow run number with -PciRunNumber.')
+        }
+        long slot = raw.toLong() - plan.firstRun + 1
+        if (slot < 1 || slot > plan.slots) {
+            throw new GradleException("CI run is outside the reserved test interval for ${plan.target}; update the next release plan.")
+        }
+        def appVersion = plan.prefix + '.' + slot
+        def nativeVersion = windowsNativeVersion(appVersion)
+        output.get().asFile.parentFile.mkdirs()
+        output.get().asFile.setText("${appVersion}\n${nativeVersion}\n", 'UTF-8')
     }
 }
 
@@ -177,6 +324,7 @@ tasks.register('verifyNativePackageVersionMapping') {
 tasks.register('writeWindowsNativeVersion') {
     def output = layout.buildDirectory.file('windows-native-version.txt')
     inputs.property('semanticVersion', semanticVersion)
+    inputs.file(versionPlanFile)
     outputs.file(output)
     doLast {
         output.get().asFile.parentFile.mkdirs()

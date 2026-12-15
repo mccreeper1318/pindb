@@ -1,15 +1,21 @@
 name: Windows CI
 
 on:
-  push:
-    branches:
-      - dev
-      - main
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      app_version:
+        required: true
+        type: string
+      native_version:
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  CI_APP_VERSION: ${{ inputs.app_version }}
+  CI_NATIVE_VERSION: ${{ inputs.native_version }}
 
 jobs:
   windows-test:
@@ -27,7 +33,7 @@ jobs:
       - name: Run Windows tests and build installer
         shell: pwsh
         run: |
-          & .\gradlew.bat --no-daemon clean check packageWindows -PappVersion="0.3.2-ci.1"
+          & .\gradlew.bat --no-daemon clean check packageWindows "-PappVersion=$env:CI_APP_VERSION"
           if ($LASTEXITCODE -ne 0) {
             throw "Gradle Windows CI build failed with exit code $LASTEXITCODE."
           }
@@ -41,6 +47,30 @@ jobs:
           if ($packages[0].Length -le 0) {
             throw 'Windows installer is empty.'
           }
+      - name: Normalize test installer and generate checksum
+        shell: pwsh
+        run: |
+          $package = @(Get-ChildItem 'build\packages' -Filter '*.exe' -File)[0]
+          $target = Join-Path $package.DirectoryName "PinDB-$env:CI_APP_VERSION-windows-x64.exe"
+          Move-Item $package.FullName $target -Force
+          $hash = (Get-FileHash -Algorithm SHA256 $target).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $target -Leaf)" | Set-Content -Encoding ascii "$target.sha256"
+          if ((Get-FileHash -Algorithm SHA256 $target).Hash.ToLowerInvariant() -ne $hash) {
+            throw 'Test installer checksum did not verify.'
+          }
+          & .\gradlew.bat --no-daemon writeWindowsNativeVersion "-PappVersion=$env:CI_APP_VERSION"
+          if ($LASTEXITCODE -ne 0 -or (Get-Content 'build\windows-native-version.txt' -Raw).Trim() -ne $env:CI_NATIVE_VERSION) {
+            throw 'Native version differs from shared CI allocation.'
+          }
       - name: Smoke-test Windows installer safety
         shell: pwsh
         run: .\scripts\windows-installer-safety-smoke.ps1
+      - name: Upload verified Windows test installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pindb-test-${{ inputs.app_version }}-windows-x64-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            build/packages/PinDB-${{ inputs.app_version }}-windows-x64.exe
+            build/packages/PinDB-${{ inputs.app_version }}-windows-x64.exe.sha256
+          if-no-files-found: error
+          retention-days: 14

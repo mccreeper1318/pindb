@@ -27,6 +27,8 @@ class ReleaseWorkflowRegressionTest {
         assertTrue(workflow.contains("PinDB-${VERSION}-windows-x64.exe.sha256"));
         assertTrue(workflow.contains("PinDB-${VERSION}-macos-arm64.pkg.sha256"));
         assertTrue(workflow.contains("Expected exactly 4 release assets before publication"));
+        assertTrue(workflow.contains("packaging/native-version-plan.txt"));
+        assertTrue(workflow.contains("is not the official version in the release plan"));
         assertTrue(workflow.contains("Expected two checksum files"));
         assertTrue(workflow.contains("--draft=false"));
         assertTrue(workflow.contains("Recovering incomplete published release"));
@@ -55,6 +57,8 @@ class ReleaseWorkflowRegressionTest {
         assertTrue(macos.contains("workflow_dispatch:"));
         assertTrue(windows.contains("run_key:"));
         assertTrue(macos.contains("run_key:"));
+        assertTrue(windows.contains("Internal test versions must never be published"));
+        assertTrue(macos.contains("Internal test versions must never be published"));
         assertTrue(macos.contains("release_arch: arm64"));
         assertFalse(macos.contains("macos-15-intel"));
         assertFalse(macos.contains("macos-x64.pkg"));

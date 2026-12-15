@@ -1,0 +1,5 @@
+# Append-only native version allocation for official releases and test builds.
+# target|first shared Native Installer CI run number|first native counter|test slots
+# The official release receives first native counter + test slots.
+# Do not edit or reuse historical rows. See docs/ci-test-installers.md.
+0.5.0-beta.5|1|20001|999

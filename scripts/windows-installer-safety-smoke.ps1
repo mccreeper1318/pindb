@@ -25,7 +25,10 @@ $upgradeDirectory = Join-Path $root "upgrade"
 $nextBetaDirectory = Join-Path $root "next-beta"
 $stableDirectory = Join-Path $root "stable"
 $hotfixDirectory = Join-Path $root "hotfix"
-New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory, $nextBetaDirectory, $stableDirectory, $hotfixDirectory | Out-Null
+$test1Directory = Join-Path $root "test-1"
+$test2Directory = Join-Path $root "test-2"
+$officialDirectory = Join-Path $root "official-beta"
+New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory, $nextBetaDirectory, $stableDirectory, $hotfixDirectory, $test1Directory, $test2Directory, $officialDirectory | Out-Null
 
 $documentsDirectory = [Environment]::GetFolderPath("MyDocuments")
 if (-not (Test-Path $documentsDirectory -PathType Container)) {
@@ -36,7 +39,27 @@ $localAppDataSentinel = Join-Path $env:LOCALAPPDATA ("pindb-installer-safety-" +
 Set-Content -Path $documentsSentinel -Value "PinDB installer must never remove this user document." -Encoding UTF8
 Set-Content -Path $localAppDataSentinel -Value "PinDB installer must never remove this parent-directory file." -Encoding UTF8
 
+# Unique fixtures in the real user-data locations (never delete their parent directories).
+$settingsDirectory = Join-Path $env:APPDATA "PinDB"
+$stateDirectory = Join-Path $env:LOCALAPPDATA "PinDB"
+New-Item -ItemType Directory -Force -Path $settingsDirectory, $stateDirectory | Out-Null
+$settingsSentinel = Join-Path $settingsDirectory ("installer-test-" + [Guid]::NewGuid().ToString("N") + ".properties")
+$stateSentinel = Join-Path $stateDirectory ("installer-test-" + [Guid]::NewGuid().ToString("N") + ".txt")
+$databaseSentinel = Join-Path $documentsDirectory ("installer-test-" + [Guid]::NewGuid().ToString("N") + ".pindb")
+Set-Content $settingsSentinel "theme=dark" -Encoding ascii
+Set-Content $stateSentinel "state fixture" -Encoding ascii
+Set-Content $databaseSentinel "database-file preservation fixture" -Encoding ascii
+$fixtureHashes = @{}
+foreach ($fixture in @($settingsSentinel, $stateSentinel, $databaseSentinel)) {
+    $fixtureHashes[$fixture] = (Get-FileHash -Algorithm SHA256 $fixture).Hash
+}
+
 function Assert-Sentinels {
+    foreach ($fixture in $fixtureHashes.Keys) {
+        if (-not (Test-Path $fixture -PathType Leaf) -or (Get-FileHash -Algorithm SHA256 $fixture).Hash -ne $fixtureHashes[$fixture]) {
+            throw "Installer modified user-data fixture: $fixture"
+        }
+    }
     if (-not (Test-Path $documentsSentinel -PathType Leaf)) {
         throw "Windows installer safety failure: Documents sentinel was removed."
     }
@@ -163,6 +186,9 @@ $upgradeMsi = $null
 $stableMsi = $null
 $hotfixMsi = $null
 $nextBetaMsi = $null
+$test1Msi = $null
+$test2Msi = $null
+$officialMsi = $null
 
 try {
     if (Test-Path $appDirectory) {
@@ -173,8 +199,12 @@ try {
     $baselineMsi = Build-TestMsi -Version "0.5.0" -Destination $baselineDirectory -LegacyIcon
     $upgradeMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.3") -Destination $upgradeDirectory
     $nextBetaMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4") -Destination $nextBetaDirectory
-    $stableMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0") -Destination $stableDirectory
-    $hotfixMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0.1") -Destination $hotfixDirectory
+    $test1Msi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4.test.1") -Destination $test1Directory
+    $test2Msi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4.test.2") -Destination $test2Directory
+    $officialMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.5") -Destination $officialDirectory
+    # Representative later stable/hotfix native versions, not allocated release tags.
+    $stableMsi = Build-TestMsi -Version "2.10.1" -Destination $stableDirectory
+    $hotfixMsi = Build-TestMsi -Version "2.10.2" -Destination $hotfixDirectory
 
     Invoke-Msi -Arguments @("/i", $baselineMsi, "/qn", "/norestart")
     Assert-Sentinels
@@ -201,13 +231,21 @@ try {
     }
 
     Assert-LauncherIcon $launcher
-    foreach ($candidate in @($nextBetaMsi, $stableMsi, $hotfixMsi)) {
+    foreach ($candidate in @($nextBetaMsi, $test1Msi, $test2Msi, $officialMsi, $stableMsi, $hotfixMsi)) {
         Invoke-Msi -Arguments @("/i", $candidate, "/qn", "/norestart")
         Assert-Sentinels
         if (-not (Test-Path $launcher -PathType Leaf)) {
             throw "PinDB was missing after upgrade to $candidate."
         }
         Assert-LauncherIcon $launcher
+        if ($candidate -eq $test2Msi) {
+            Invoke-Msi -Arguments @("/i", $test1Msi, "/qn", "/norestart") -ExpectFailure
+            Assert-Sentinels
+        }
+        if ($candidate -eq $officialMsi) {
+            Invoke-Msi -Arguments @("/i", $test2Msi, "/qn", "/norestart") -ExpectFailure
+            Assert-Sentinels
+        }
     }
 
     Invoke-Msi -Arguments @("/i", $stableMsi, "/qn", "/norestart") -ExpectFailure
@@ -224,7 +262,7 @@ try {
     }
 }
 finally {
-    foreach ($candidate in @($hotfixMsi, $stableMsi, $nextBetaMsi)) {
+    foreach ($candidate in @($hotfixMsi, $stableMsi, $officialMsi, $test2Msi, $test1Msi, $nextBetaMsi)) {
         if ($candidate -and (Test-Path $candidate)) {
             try { Invoke-Msi -Arguments @("/x", $candidate, "/qn", "/norestart") } catch { }
         }
@@ -235,6 +273,7 @@ finally {
     if ($baselineMsi -and (Test-Path $baselineMsi)) {
         try { Invoke-Msi -Arguments @("/x", $baselineMsi, "/qn", "/norestart") } catch { }
     }
+    Remove-Item $settingsSentinel, $stateSentinel, $databaseSentinel -Force -ErrorAction SilentlyContinue
     Remove-Item $documentsSentinel -Force -ErrorAction SilentlyContinue
     Remove-Item $localAppDataSentinel -Force -ErrorAction SilentlyContinue
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue

@@ -37,7 +37,9 @@ class WindowsInstallerSafetyRegressionTest {
 
         assertTrue(workflow.contains("Install WiX"));
         assertTrue(workflow.contains("check packageWindows"));
-        assertTrue(workflow.contains("0.3.2-ci.1"));
+        assertTrue(workflow.contains("CI_APP_VERSION"));
+        assertTrue(workflow.contains("CI_NATIVE_VERSION"));
+        assertTrue(workflow.contains("Upload verified Windows test installer"));
         assertTrue(workflow.contains("Expected exactly one Windows EXE installer"));
         assertTrue(workflow.contains("Smoke-test Windows installer safety"));
         assertTrue(workflow.contains("windows-installer-safety-smoke.ps1"));
@@ -53,7 +55,10 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(script.contains("Documents sentinel was removed."));
         assertTrue(script.contains("\"--resource-dir\", $resourcesPath"));
         assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.3\""));
-        assertTrue(script.contains("Get-NativeVersion \"0.5.0.1\""));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.4.test.1\""));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.4.test.2\""));
+        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.5\""));
+        assertTrue(script.contains("Installer modified user-data fixture"));
     }
 
     @Test
