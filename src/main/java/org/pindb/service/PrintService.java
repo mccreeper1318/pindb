@@ -451,6 +451,9 @@ public final class PrintService {
         grid.setMinWidth(totalWidth);
         grid.setPrefWidth(totalWidth);
         grid.setMaxWidth(totalWidth);
+        // The center of a report page has more space than the table may need.
+        // Limit the bordered grid to its actual row heights, not the full body area.
+        grid.setMaxHeight(Region.USE_PREF_SIZE);
         for (int i = 0; i < count; i++) {
             double width = i < columnWidths.size() ? columnWidths.get(i) : totalWidth / count;
             ColumnConstraints constraints = new ColumnConstraints(width, width, width);
@@ -736,6 +739,9 @@ public final class PrintService {
             BorderPane.setMargin(header, new Insets(0, 0, 8, 0));
         }
         page.setCenter(body);
+        if (body instanceof GridPane) {
+            BorderPane.setAlignment(body, Pos.TOP_LEFT);
+        }
         if (options.showPageNumbers()) {
             Label footer = new Label("Page " + pageNumber + " of " + pageCount);
             footer.setMaxWidth(Double.MAX_VALUE);
