@@ -4,7 +4,7 @@ PinDB is a desktop personal database application for organizing structured infor
 
 Each database is stored as a portable SQLite file with the `.pindb` extension. A single file contains its field definitions, entries, display preferences, deleted records, internal backups, and embedded documents.
 
-PinDB provides self-contained native packages for Windows 11, macOS, Debian-family Linux, and Fedora-family Linux. Official packages include a private Java runtime, so Java does not need to be installed separately for normal use.
+From 0.5.0 Beta 5, PinDB provides self-contained native packages for Windows 11 x64 and macOS Apple Silicon (ARM64). Official packages include a private Java runtime, so Java does not need to be installed separately for normal use.
 
 ## Download and install
 
@@ -12,9 +12,7 @@ Download the newest package for your operating system from the [PinDB Releases](
 
 - **Windows 11 x64:** `PinDB-<version>-windows-x64.exe`
 - **macOS Apple Silicon:** `PinDB-<version>-macos-arm64.pkg`
-- **macOS Intel:** `PinDB-<version>-macos-x64.pkg`
-- **Debian / Ubuntu / Linux Mint x86-64:** `.deb`
-- **Fedora Workstation / Fedora spins x86-64:** `.rpm`
+> **Platform support:** Official Intel Mac and Linux packages are discontinued starting with 0.5.0 Beta 5. Earlier releases remain available in the release archive. Existing installations and databases are not removed; source builds on other platforms are unofficial and not guaranteed.
 
 Download the matching `.sha256` file with the package and verify it before installation.
 
@@ -26,12 +24,9 @@ The Windows installer is currently unsigned, so Windows may show an unknown-publ
 
 ### macOS
 
-Choose the PKG that matches the Mac:
+Use the `-macos-arm64.pkg` installer on an Apple Silicon (M-series) Mac.
 
-- **Apple Silicon (M-series):** `-macos-arm64.pkg`
-- **Intel:** `-macos-x64.pkg`
-
-PinDB 0.3 macOS packages are **unsigned and not notarized**. macOS may warn that the package cannot be verified or that it came from an unidentified developer. Before opening it:
+PinDB macOS packages are **unsigned and not notarized**. macOS may warn that the package cannot be verified or that it came from an unidentified developer. Before opening it:
 
 1. Download the `.pkg` and matching `.pkg.sha256` file from the same official GitHub Release.
 2. In Terminal, change to the download folder and run:
@@ -40,42 +35,12 @@ PinDB 0.3 macOS packages are **unsigned and not notarized**. macOS may warn that
 shasum -a 256 -c PinDB-<version>-macos-arm64.pkg.sha256
 ```
 
-or, on Intel:
-
-```bash
-shasum -a 256 -c PinDB-<version>-macos-x64.pkg.sha256
-```
-
 The command must report `OK`.
 
 3. Open the verified PKG in Finder. If macOS blocks the unsigned package, use the normal macOS security prompt or **System Settings → Privacy & Security** to approve that specific verified package. Do not disable Gatekeeper globally.
 4. Complete installation in macOS Installer, then launch PinDB from Applications/Finder.
 
 The package registers `.pindb` files so databases can be opened directly from Finder.
-
-### Debian, Ubuntu, and Linux Mint
-
-Graphically, open the downloaded `.deb` with the distribution package installer. From a terminal:
-
-```bash
-sudo apt install ./pindb_*_amd64.deb
-```
-
-### Fedora Workstation and Fedora spins
-
-Graphically, open the downloaded `.rpm` with Software or Discover. From a terminal:
-
-```bash
-sudo dnf install ./pindb-*.x86_64.rpm
-```
-
-Fedora Atomic desktops such as Silverblue and Kinoite use `rpm-ostree`. PinDB does not automatically install updates on those immutable systems:
-
-```bash
-sudo rpm-ostree install ./pindb-*.x86_64.rpm
-```
-
-Reboot into the new deployment after an `rpm-ostree` installation or update.
 
 Installing a newer native package upgrades PinDB while preserving databases stored in user-selected folders.
 
@@ -88,7 +53,7 @@ Installing a newer native package upgrades PinDB while preserving databases stor
 5. Select **Create Database**.
 6. Use the **+** button to begin adding entries.
 
-Existing `.pindb` files can be opened from the launcher, the recent-databases list, Windows File Explorer, macOS Finder, or a Linux file manager.
+Existing `.pindb` files can be opened from the launcher, the recent-databases list, Windows File Explorer, or macOS Finder.
 
 ## Features
 
@@ -145,7 +110,7 @@ PinDB selects the Windows x64 `.exe`, downloads it to the local application cach
 
 ### macOS
 
-PinDB only selects the PKG matching the current Mac architecture. Unknown, wrong-architecture, or unmarked Mac packages are rejected.
+PinDB selects the Apple Silicon PKG only on ARM64 macOS. Unknown, wrong-architecture, or unmarked Mac packages are rejected.
 
 For an accepted update PinDB:
 
@@ -158,9 +123,9 @@ For an accepted update PinDB:
 
 Complete the installation in macOS Installer and **reopen PinDB manually**. Pending release notes are shown on the next launch. PinDB does not silently bypass Gatekeeper, code-signing, or notarization checks.
 
-### Debian and Fedora
+### Historical platforms
 
-On supported traditional Linux installations PinDB downloads the matching `.deb` or `.rpm`, verifies SHA-256, requests administrator approval, securely stages and re-verifies the package through the fixed root-owned update helper, installs it with `apt-get`, `dnf5`, or `dnf`, then restarts PinDB and displays release notes.
+Current source builds on unsupported platforms do not offer automatic native-package updates. Earlier Intel Mac and Linux installations only select compatible historical assets, and cannot install the new Windows or Apple Silicon packages.
 
 Previous release notes are available under **Help → PinDB Help → Updates**.
 
@@ -177,7 +142,7 @@ Previous release notes are available under **Help → PinDB Help → Updates**.
 - Configuration: `%APPDATA%\PinDB`
 - State/cache: `%LOCALAPPDATA%\PinDB`
 
-### Linux
+### Linux (unofficial/source builds)
 
 PinDB honors the normal XDG configuration, state, and cache locations, with standard home-directory fallbacks.
 
@@ -198,9 +163,9 @@ Older PinDB versions may not be able to open a database after it has been migrat
 ## Current limitations
 
 - Windows packages currently target Windows 11 x64.
-- macOS packages target Apple Silicon ARM64 and Intel x64; PinDB 0.3 Mac packages are unsigned and not notarized.
+- macOS packages target Apple Silicon ARM64; Mac packages are unsigned and not notarized.
 - Windows packages are also currently unsigned.
-- Automatic installation is not supported on Fedora Atomic desktops such as Silverblue and Kinoite.
+- Intel Mac and Linux native packages are historical only; new source builds on unsupported platforms have no official update path.
 - Database encryption is not currently included.
 - Embedded document previews are not intended to reproduce every detail of a full office suite.
 - A GitHub account and internet connection are required to submit a bug report from inside PinDB.
@@ -213,7 +178,7 @@ PinDB is still an early-stage application. Keep external backups of important da
 
 All builds require Git and JDK 25, including `jpackage`. PinDB uses the included Gradle wrapper, so a system-wide Gradle installation is not required.
 
-Additional platform requirements:
+Additional platform requirements (Linux and Intel Mac packaging tasks are retained for unofficial builds):
 
 - Debian packaging: `dpkg`, `dpkg-deb`, and `fakeroot`.
 - RPM packaging: `rpm-build` / `rpmbuild`.
@@ -248,19 +213,19 @@ Windows x64:
 .\gradlew.bat clean test packageWindows -PappVersion=0.3
 ```
 
-macOS on either native architecture:
+macOS Apple Silicon:
 
 ```bash
 ./gradlew clean test packageMacPkg -PappVersion=0.3
 ```
 
-Debian-family Linux:
+Debian-family Linux (unofficial):
 
 ```bash
 ./gradlew clean test packageDeb -PappVersion=0.3
 ```
 
-Fedora/RPM system:
+Fedora/RPM system (unofficial):
 
 ```bash
 ./gradlew clean test packageRpm -PappVersion=0.3
@@ -272,22 +237,16 @@ Application branding uses `src/main/resources/org/pindb/app/icon.png`, copied fr
 
 ## Release builds
 
-Publishing a GitHub Release triggers independent Linux, Windows, and macOS release workflows. For PinDB 0.3 the complete native asset set is:
+Pushing a release tag triggers the coordinator, which dispatches Windows and Apple Silicon macOS builds and publishes only after both succeed and all four assets are checksum-verified:
 
 ```text
 PinDB-<version>-windows-x64.exe
 PinDB-<version>-windows-x64.exe.sha256
-pindb_<debian-version>_amd64.deb
-pindb_<debian-version>_amd64.deb.sha256
-pindb-<rpm-version>.x86_64.rpm
-pindb-<rpm-version>.x86_64.rpm.sha256
 PinDB-<version>-macos-arm64.pkg
 PinDB-<version>-macos-arm64.pkg.sha256
-PinDB-<version>-macos-x64.pkg
-PinDB-<version>-macos-x64.pkg.sha256
 ```
 
-The macOS workflow builds and verifies both architectures independently before publishing them to the same GitHub Release.
+Linux-hosted CI runs Java/JavaFX regression tests and coverage checks without building native Linux installers.
 
 See:
 

@@ -6,18 +6,15 @@ Supported tag forms include `0.3`, `v0.3.1`, `v.0.3.1`, `0.3.1.1`, and `0.3-beta
 
 ## Platform and package selection
 
-- Debian, Ubuntu, Linux Mint, and related systems select `.deb` assets.
-- Fedora, RHEL-family systems, and traditional Fedora spins select `.rpm` assets.
-- Windows 11 selects the Windows x64 `.exe` installer.
-- macOS selects a `.pkg` matching the exact host architecture:
-  - Apple Silicon → `-macos-arm64.pkg`
-  - Intel → `-macos-x64.pkg`
-- Mac packages with the wrong architecture, unknown architecture, or no canonical architecture suffix are rejected rather than used as a fallback.
+- Windows x64 selects the Windows x64 `.exe` installer.
+- macOS Apple Silicon selects the exact `-macos-arm64.pkg` suffix.
+- From 0.5.0 Beta 5, Intel macOS, Linux and other architectures have no official native update path. Current source builds on unsupported platforms report that updates are unavailable; historical installations still match only compatible legacy assets.
+- Wrong-architecture, unknown-architecture and unmarked macOS packages are rejected.
 - Package assets must include `pindb` in the filename and match the platform/package rules.
 
 Automatic installation requires a published SHA-256 checksum. Selection prefers the exact, case-sensitive `<package>.sha256` asset. If an exact checksum is not present, PinDB can use the matching platform aggregate (`checksums-linux.sha256`, `checksums-windows.sha256`, or `checksums-macos.sha256`) and finally the generic `checksums.sha256`. It never substitutes another platform's aggregate checksum file. Regardless of which checksum asset is used, its contents must include an exact, case-sensitive filename entry for the selected package. Bare hashes, path-prefixed names, case-normalized names, and unrelated single entries are rejected.
 
-Linux distribution classification reads `/etc/os-release`, with `/usr/lib/os-release` as a fallback. Windows and macOS are detected from the Java operating-system property. A release without a matching package and published checksum for the detected platform and architecture is not offered as an installable update.
+For legacy package tooling, Linux distribution classification reads `/etc/os-release`, with `/usr/lib/os-release` as a fallback. Windows and macOS are detected from the Java operating-system property. A release without a matching package and published checksum for the detected platform and architecture is not offered as an installable update.
 
 ## Native data and cache paths
 
@@ -43,9 +40,9 @@ PinDB honors XDG configuration, state, and cache variables with the normal home-
 
 ## macOS installation and updates
 
-PinDB 0.3 macOS packages are self-contained `jpackage` PKGs for Apple Silicon and Intel. They include the private Java runtime and register `.pindb` files with the operating system.
+Current macOS packages are self-contained `jpackage` PKGs for Apple Silicon ARM64 only. They include the private Java runtime and register `.pindb` files with the operating system.
 
-The 0.3 PKGs are **unsigned and not notarized**. Users should download only from the official GitHub Release, verify the accompanying SHA-256 checksum, and approve only that verified package through the normal macOS security/Installer flow. PinDB does not disable or bypass Gatekeeper.
+The PKGs are **unsigned and not notarized**. Users should download only from the official GitHub Release, verify the accompanying SHA-256 checksum, and approve only that verified package through the normal macOS security/Installer flow. PinDB does not disable or bypass Gatekeeper.
 
 For an in-application update:
 
@@ -86,7 +83,9 @@ New Windows installers also override jpackage's default downgrade policy while r
 
 The macOS package mapping also omits prerelease suffixes; its working installation path is unchanged in this fix. For the one-time 0.3.2 migration, the new isolated installation is created without automatically removing a legacy custom-location installation. Later 0.3.2+ releases use the same isolated installer lineage for normal upgrades. Because the installer is currently unsigned, Windows may identify the publisher as unknown or display SmartScreen warnings. Users should obtain installers only from the official PinDB GitHub Release.
 
-## Linux installation
+## Historical Linux installation (through 0.5.0 Beta 4)
+
+The following describes legacy release behavior and retained unofficial packaging helpers, not an officially supported update path for current builds.
 
 Updates always require approval. The selected package downloads to the user's XDG cache directory and is checksum-verified before installation. PinDB never runs scripts from that user-writable directory with elevated privileges.
 
@@ -103,13 +102,13 @@ Before invoking the package manager, PinDB copies the existing `/opt/pindb` appl
 
 After a successful Linux package installation, PinDB restarts the installed launcher and passes the release tag and release notes to the updated application.
 
-## Fedora Atomic desktops
+## Historical Fedora Atomic desktops
 
 Fedora Atomic variants such as Silverblue and Kinoite are detected through `VARIANT_ID` in `os-release`. PinDB can identify the RPM release asset, but its normal DNF-based automatic installer is disabled on those immutable systems. Users must install or update the RPM with `rpm-ostree` and reboot into the new deployment.
 
 ## Manual recovery
 
-When installation fails, the error dialog retains the usable package when safe and shows the platform-appropriate manual command.
+When installation fails, the error dialog retains the usable package when safe and shows the platform-appropriate manual command. Linux examples below apply to historical packages only.
 
 ```text
 # Debian-family Linux
@@ -136,10 +135,9 @@ macOS:
 
 ```bash
 shasum -a 256 -c PinDB-<version>-macos-arm64.pkg.sha256
-shasum -a 256 -c PinDB-<version>-macos-x64.pkg.sha256
 ```
 
-Linux:
+Historical Linux packages:
 
 ```bash
 sha256sum -c <package>.sha256

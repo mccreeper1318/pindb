@@ -1,6 +1,6 @@
 # Fedora testing checklist
 
-Use this checklist before announcing an RPM release.
+**Historical reference:** Official Fedora RPM releases ended with 0.5.0 Beta 4. This checklist remains for older releases and unofficial source builds; it is no longer a release gate.
 
 ## Build verification
 
