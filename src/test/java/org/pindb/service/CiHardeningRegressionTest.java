@@ -70,6 +70,7 @@ class CiHardeningRegressionTest {
     void workflowsPinGithubActions() throws Exception {
         List<String> workflows = List.of(
                 ".github/workflows/ci.yml",
+                ".github/workflows/native-ci.yml",
                 ".github/workflows/macos-ci.yml",
                 ".github/workflows/windows-ci.yml",
                 ".github/workflows/release.yml",

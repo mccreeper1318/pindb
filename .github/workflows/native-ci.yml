@@ -1,0 +1,56 @@
+name: Native Installer CI
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Allocate shared test installer version
+    runs-on: ubuntu-24.04
+    outputs:
+      app_version: ${{ steps.allocate.outputs.app_version }}
+      native_version: ${{ steps.allocate.outputs.native_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Allocate version from the shared run number
+        id: allocate
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon writeCiInstallerVersion "-PciRunNumber=$GITHUB_RUN_NUMBER"
+          mapfile -t versions < build/ci-installer-version.txt
+          [[ "${versions[0]}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+){0,2}-(alpha|beta|rc)\.[0-9]+\.test\.[0-9]+$ ]]
+          [[ "${versions[1]}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "app_version=${versions[0]}" >> "$GITHUB_OUTPUT"
+          echo "native_version=${versions[1]}" >> "$GITHUB_OUTPUT"
+          echo "Test installer: ${versions[0]} (native ${versions[1]})"
+  windows:
+    name: Windows x64
+    needs: version
+    uses: ./.github/workflows/windows-ci.yml
+    with:
+      app_version: ${{ needs.version.outputs.app_version }}
+      native_version: ${{ needs.version.outputs.native_version }}
+  macos:
+    name: macOS ARM64
+    needs: version
+    uses: ./.github/workflows/macos-ci.yml
+    with:
+      app_version: ${{ needs.version.outputs.app_version }}
+      native_version: ${{ needs.version.outputs.native_version }}
