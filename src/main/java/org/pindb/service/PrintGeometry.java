@@ -49,12 +49,15 @@ record PrintGeometry(double paperWidth, double paperHeight, PrintMargins margins
     }
 
     boolean fits(PageFormat format) {
-        PrintMargins minimum = imageableMargins(format);
         return Math.abs(format.getWidth() - paperWidth) <= TOLERANCE
                 && Math.abs(format.getHeight() - paperHeight) <= TOLERANCE
-                && margins.top() + TOLERANCE >= minimum.top()
-                && margins.bottom() + TOLERANCE >= minimum.bottom()
-                && margins.left() + TOLERANCE >= minimum.left()
-                && margins.right() + TOLERANCE >= minimum.right();
+                && covers(margins, imageableMargins(format));
+    }
+
+    static boolean covers(PrintMargins applied, PrintMargins minimum) {
+        return applied.top() + TOLERANCE >= minimum.top()
+                && applied.bottom() + TOLERANCE >= minimum.bottom()
+                && applied.left() + TOLERANCE >= minimum.left()
+                && applied.right() + TOLERANCE >= minimum.right();
     }
 }

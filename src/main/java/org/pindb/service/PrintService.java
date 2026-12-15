@@ -116,7 +116,7 @@ public final class PrintService {
             if (acceptedLayout.getPageOrientation() != orientation
                     || Math.abs(acceptedLayout.getPrintableWidth() + accepted.left() + accepted.right() - paperWidth) > 0.01
                     || Math.abs(acceptedLayout.getPrintableHeight() + accepted.top() + accepted.bottom() - paperHeight) > 0.01
-                    || !accepted.atLeast(margins).equals(accepted)) {
+                    || !PrintGeometry.covers(accepted, margins)) {
                 throw new IllegalArgumentException("The printer could not apply these margins. Choose larger margins or a different printer.");
             }
             PrintGeometry geometry = new PrintGeometry(paperWidth, paperHeight, accepted);
@@ -186,6 +186,18 @@ public final class PrintService {
             PageFormat pageFormat = awtJob.validatePage(PrintGeometry.fullSheetRequest(selected, options.landscape()));
             PrintGeometry geometry = PrintGeometry.resolve(pageFormat.getWidth(), pageFormat.getHeight(),
                     options.margins(), PrintGeometry.imageableMargins(pageFormat));
+            attributes.add(options.landscape()
+                    ? javax.print.attribute.standard.OrientationRequested.LANDSCAPE
+                    : javax.print.attribute.standard.OrientationRequested.PORTRAIT);
+            // Preserve the user's selected copies and other print attributes, but use
+            // the validated physical paper rectangle rather than dialog default margins.
+            java.awt.print.Paper validatedPaper = pageFormat.getPaper();
+            attributes.add(new javax.print.attribute.standard.MediaPrintableArea(
+                    (float) (validatedPaper.getImageableX() / 72),
+                    (float) (validatedPaper.getImageableY() / 72),
+                    (float) (validatedPaper.getImageableWidth() / 72),
+                    (float) (validatedPaper.getImageableHeight() / 72),
+                    javax.print.attribute.standard.MediaPrintableArea.INCH));
             PrintArea area = geometry.contentArea();
             List<Node> pages = printablePages(info, allFields, records, options, area);
             PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, geometry, options.margins()).showAndWait();
@@ -228,17 +240,7 @@ public final class PrintService {
                     throw new PrinterException("The printer changed the paper size or printable bounds after preview.");
                 }
                 BufferedImage image = renderedPages.render(pageIndex);
-                Graphics2D graphics2D = (Graphics2D) graphics.create();
-                try {
-                    // AWT graphics coordinates are oriented sheet coordinates. Apply the
-                    // effective physical margins exactly once; do not scale to hardware bounds.
-                    graphics2D.translate(geometry.margins().left(), geometry.margins().top());
-                    graphics2D.drawImage(image, java.awt.geom.AffineTransform.getScaleInstance(
-                            area.width() / image.getWidth(),
-                            area.height() / image.getHeight()), null);
-                } finally {
-                    graphics2D.dispose();
-                }
+                drawFallbackPage((Graphics2D) graphics, image, geometry);
                 int completedPages = pageIndex + 1;
                 Platform.runLater(() -> {
                     status.setText("Printing page " + completedPages + " of " + renderedPages.size() + "…");
@@ -250,7 +252,7 @@ public final class PrintService {
             Task<Void> printTask = new Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    awtJob.print();
+                    awtJob.print(attributes);
                     return null;
                 }
             };
@@ -395,6 +397,19 @@ public final class PrintService {
         });
     }
 
+    static void drawFallbackPage(Graphics2D graphics, BufferedImage image, PrintGeometry geometry) {
+        Graphics2D copy = (Graphics2D) graphics.create();
+        try {
+            // Coordinates are relative to the oriented physical sheet, not its imageable origin.
+            copy.translate(geometry.margins().left(), geometry.margins().top());
+            copy.drawImage(image, java.awt.geom.AffineTransform.getScaleInstance(
+                    geometry.contentArea().width() / image.getWidth(),
+                    geometry.contentArea().height() / image.getHeight()), null);
+        } finally {
+            copy.dispose();
+        }
+    }
+
     static BufferedImage renderFallbackPage(Node page, PrintArea area) {
         return SwingFXUtils.fromFXImage(snapshotPage(page, area), null);
     }
@@ -433,6 +448,9 @@ public final class PrintService {
                                            PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
         List<Double> columnWidths = printableColumnWidths(area, fields, options.columnWidthWeights());
+        if (columnWidths.stream().anyMatch(width -> width < 20)) {
+            throw new IllegalArgumentException("The margins leave too little room for the selected columns. Reduce margins, select fewer fields, or use row layout.");
+        }
         int index = 0;
         boolean firstPage = true;
         while (index < records.size() || (records.isEmpty() && firstPage)) {
@@ -454,6 +472,9 @@ public final class PrintService {
                 double rowHeight = estimateRecordRowHeight(fields, record, columnWidths);
                 if (row > (headings ? 1 : 0) && used + rowHeight > bodyHeight) {
                     break;
+                }
+                if (used + rowHeight > bodyHeight) {
+                    throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
                 }
                 for (int col = 0; col < fields.size(); col++) {
                     FieldDefinition field = fields.get(col);
@@ -489,6 +510,9 @@ public final class PrintService {
                 double recordHeight = estimateRecordBlockHeight(fields, record, valueWidth);
                 if (!body.getChildren().isEmpty() && used + recordHeight + 12 > bodyHeight) {
                     break;
+                }
+                if (recordHeight + 12 > bodyHeight) {
+                    throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
                 }
                 body.getChildren().add(recordBlock(fields, record));
                 used += Math.min(recordHeight + 12, bodyHeight);
@@ -576,6 +600,9 @@ public final class PrintService {
                 double lineHeight = estimateTextHeight(text, lineWidth) + 6;
                 if (summary.getChildren().size() > 1 && used + lineHeight > bodyHeight) {
                     break;
+                }
+                if (used + lineHeight > bodyHeight) {
+                    throw new IllegalArgumentException("A summary cannot fit inside the printable area. Reduce margins or choose larger paper.");
                 }
                 Label line = new Label(text);
                 line.setWrapText(true);
@@ -744,12 +771,20 @@ public final class PrintService {
 
     private static double estimateTextHeight(String text, double width) {
         String safe = text == null ? "" : text;
-        int charactersPerLine = Math.max(8, (int) (width / 7.0));
+        int charactersPerLine = Math.max(1, (int) ((width - 12) / 7.0));
         int lines = 0;
         for (String explicitLine : safe.split("\\R", -1)) {
             lines += Math.max(1, (explicitLine.length() + charactersPerLine - 1) / charactersPerLine);
         }
-        return Math.max(CELL_BASE_HEIGHT, 10 + lines * TEXT_LINE_HEIGHT);
+        // A narrow margin-adjusted column may wrap much sooner than the
+        // character estimate for wide glyphs. Use actual text bounds as a
+        // conservative additional estimate, including cell padding.
+        javafx.scene.text.Text measured = new javafx.scene.text.Text(safe);
+        Font defaultFont = Font.getDefault();
+        measured.setFont(Font.font(defaultFont.getFamily(), javafx.scene.text.FontWeight.BOLD, defaultFont.getSize()));
+        measured.setWrappingWidth(Math.max(1, width - 12));
+        return Math.max(Math.max(CELL_BASE_HEIGHT, 10 + lines * TEXT_LINE_HEIGHT),
+                Math.ceil(measured.getLayoutBounds().getHeight()) + 10);
     }
 
     private static HBox reportHeader(String reportTitle, String printDate) {
