@@ -15,6 +15,7 @@
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
 ### Fixed
+- Fixed printed table borders extending into unused page space by keeping tables aligned to the top and ending their borders at the last populated row (Issue #214).
 - Fixed Fedora CI and release Gradle cache path mismatches so dependency and wrapper caches are saved from the actual build directory (Issue #201).
 - Fixed generic Java icons on Windows launchers and shortcuts by packaging a multi-resolution native PinDB ICO and matching file association icon (Issue #204).
 - Fixed unreadable dropdown labels and menu items by applying consistent light and dark theme colors to closed controls, popup menus, and focused, selected and disabled states (Issue #203).
