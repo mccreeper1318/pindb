@@ -73,6 +73,10 @@ jobs:
           path: build/reports/tests/test
           if-no-files-found: ignore
 
+      - name: Smoke-test macOS native installer upgrades
+        shell: bash
+        run: bash scripts/macos-installer-upgrade-smoke.sh
+
       - name: Upload macOS PKG
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

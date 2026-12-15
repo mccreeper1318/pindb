@@ -324,6 +324,7 @@ tasks.register('writeCiInstallerVersion') {
 tasks.register('writeWindowsNativeVersion') {
     def output = layout.buildDirectory.file('windows-native-version.txt')
     inputs.property('semanticVersion', semanticVersion)
+    inputs.file(versionPlanFile)
     outputs.file(output)
     doLast {
         output.get().asFile.parentFile.mkdirs()

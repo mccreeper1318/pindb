@@ -107,6 +107,7 @@ public final class UpdateService {
         try {
             String tag = MiniJson.string(release.get("tag_name"));
             Version version = Version.parse(tag);
+            if (version.isInternalBuild()) return Optional.empty();
             String releaseName = MiniJson.string(release.get("name"));
             List<Map<String, Object>> assets = MiniJson.array(release.get("assets")).stream()
                     .map(MiniJson::object)

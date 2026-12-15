@@ -296,6 +296,22 @@ class UpdateServiceTest {
         assertTrue(update.postUpdateMarkdownNotes().contains("Installable target"));
     }
 
+    @Test
+    void testBuildCanReturnToOfficialBetaAndStableButNeverSelectsInternalReleases() {
+        UpdateService service = windowsUpdateService();
+        Version current = Version.parse("0.5.0-beta.4.test.2");
+        List<Map<String, Object>> releases = List.of(
+                release("0.5.0-beta.4", true, false, "old", true),
+                release("0.5.0-beta.5", true, false, "official", true),
+                release("0.5.0-beta.5.test.999", true, false, "internal", true));
+        assertEquals("0.5.0-beta.5", service.selectUpdate(releases, current, true).orElseThrow().tag());
+        assertTrue(service.selectUpdate(releases, current, false).isEmpty());
+        assertEquals("0.5.0", service.selectUpdate(
+                List.of(release("0.5.0", false, false, "stable", true),
+                        release("0.5.1-ci.1", false, false, "internal", true)),
+                current, false).orElseThrow().tag());
+    }
+
     private static UpdateService windowsUpdateService() {
         LinuxDistribution nonLinux = LinuxDistribution.detect("Windows 11", "");
         return new UpdateService(null, nonLinux, SystemArchitecture.X86_64, OperatingSystem.WINDOWS);
