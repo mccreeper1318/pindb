@@ -33,11 +33,6 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
-      base_version: ${{ steps.version.outputs.base_version }}
-      deb_release: ${{ steps.version.outputs.deb_release }}
-      rpm_release: ${{ steps.version.outputs.rpm_release }}
-      deb_package_version: ${{ steps.version.outputs.deb_package_version }}
-      rpm_package_version: ${{ steps.version.outputs.rpm_package_version }}
       tag_is_prerelease: ${{ steps.version.outputs.tag_is_prerelease }}
       run_key: ${{ steps.dispatch.outputs.run_key }}
       windows_run_id: ${{ steps.dispatch.outputs.windows_run_id }}
@@ -51,6 +46,12 @@ jobs:
           RAW_TAG="$RELEASE_TAG"
           VERSION="$RAW_TAG"
 
+          # Use the tagged workflow so historical releases keep their original asset policy.
+          if [[ "$GITHUB_REF" != "refs/tags/$RAW_TAG" ]]; then
+            echo "Select the exact release tag as the workflow ref: $RAW_TAG"
+            exit 1
+          fi
+
           if [[ "$VERSION" == v.* ]]; then
             VERSION="${VERSION#v.}"
           elif [[ "$VERSION" == v* ]]; then
@@ -62,15 +63,9 @@ jobs:
             exit 1
           fi
 
-          BASE_VERSION="${VERSION%%-*}"
           if [[ "$VERSION" == *-* ]]; then
-            PRERELEASE_PART="${VERSION#*-}"
-            DEB_RELEASE="0~${PRERELEASE_PART//-/.}"
-            RPM_RELEASE="0.${PRERELEASE_PART//-/.}"
             TAG_IS_PRERELEASE=true
           else
-            DEB_RELEASE="1"
-            RPM_RELEASE="1"
             TAG_IS_PRERELEASE=false
           fi
 
@@ -105,7 +100,7 @@ jobs:
                 echo "Cannot recover immutable published release: $RAW_TAG"
                 exit 1
               fi
-              if [[ "$RELEASE_ASSET_COUNT" -ge 10 ]]; then
+              if [[ "$RELEASE_ASSET_COUNT" -ge 4 ]]; then
                 echo "Refusing to rebuild already-published release with a complete asset set: $RAW_TAG"
                 exit 1
               fi
@@ -168,16 +163,9 @@ jobs:
 
           echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
-          echo "deb_release=$DEB_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "rpm_release=$RPM_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "deb_package_version=${BASE_VERSION}-${DEB_RELEASE}" >> "$GITHUB_OUTPUT"
-          echo "rpm_package_version=${BASE_VERSION}-${RPM_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "tag_is_prerelease=$TAG_IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
           echo "PinDB version: $VERSION"
-          echo "Debian version: ${BASE_VERSION}-${DEB_RELEASE}"
-          echo "RPM version: ${BASE_VERSION}-${RPM_RELEASE}"
 
       - name: Start Windows and macOS package builds
         id: dispatch
@@ -235,391 +223,13 @@ jobs:
           echo "Windows release run: $WINDOWS_RUN_ID"
           echo "macOS release run: $MACOS_RUN_ID"
 
-  build-deb:
-    name: Build Debian package
-    needs: prepare
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Check out release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-
-      - name: Set up Java 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
-
-      - name: Install Debian packaging tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot
-
-      - name: Configure CI Maven Central mirror
-        shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/ci-maven-mirror.gradle" <<'EOF'
-          allprojects {
-              repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-                  mavenCentral()
-              }
-          }
-          EOF
-
-      - name: Build Debian package
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          for attempt in 1 2 3; do
-            extra_args=()
-            if [[ "$attempt" -gt 1 ]]; then
-              extra_args+=(--refresh-dependencies)
-            fi
-            if ./gradlew --no-daemon --init-script "$RUNNER_TEMP/ci-maven-mirror.gradle" "${extra_args[@]}" clean test packageDeb \
-              -PappVersion="${{ needs.prepare.outputs.version }}"; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              exit 1
-            fi
-            echo "Gradle dependency resolution failed; retrying Debian release build (attempt $((attempt + 1))/3)."
-            sleep $((attempt * 5))
-          done
-
-      - name: Verify and normalize Debian package
-        id: package
-        shell: bash
-        run: |
-          mapfile -t PACKAGES < <(find build/packages -maxdepth 1 -type f -name '*.deb')
-          if [[ "${#PACKAGES[@]}" -ne 1 ]]; then
-            echo "Expected exactly one Debian package; found ${#PACKAGES[@]}."
-            printf '%s\n' "${PACKAGES[@]}"
-            exit 1
-          fi
-
-          DEB="${PACKAGES[0]}"
-          ACTUAL_VERSION="$(dpkg-deb -f "$DEB" Version)"
-          EXPECTED_VERSION="${{ needs.prepare.outputs.deb_package_version }}"
-          if [[ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "Expected Debian version: $EXPECTED_VERSION"
-            echo "Actual Debian version:   $ACTUAL_VERSION"
-            exit 1
-          fi
-
-          DEB_DIR="$(dirname "$DEB")"
-          ORIGINAL_NAME="$(basename "$DEB")"
-          SAFE_NAME="${ORIGINAL_NAME//\~/.}"
-          SAFE_DEB="$DEB_DIR/$SAFE_NAME"
-          if [[ "$SAFE_DEB" != "$DEB" ]]; then
-            mv "$DEB" "$SAFE_DEB"
-          fi
-
-          EXTRACT_DIR="$(mktemp -d)"
-          trap 'rm -rf "$EXTRACT_DIR"' EXIT
-          dpkg-deb -x "$SAFE_DEB" "$EXTRACT_DIR"
-          mapfile -t HELPERS < <(find "$EXTRACT_DIR" -type f -path '*/bin/pindb-update-helper')
-          if [[ "${#HELPERS[@]}" -ne 1 || ! -x "${HELPERS[0]:-}" ]]; then
-            echo "The Debian package must contain exactly one executable PinDB update helper."
-            printf '%s\n' "${HELPERS[@]}"
-            exit 1
-          fi
-
-          echo "package=$SAFE_DEB" >> "$GITHUB_OUTPUT"
-
-      - name: Generate Debian checksum
-        shell: bash
-        run: |
-          PACKAGE="${{ steps.package.outputs.package }}"
-          PACKAGE_DIR="$(dirname "$PACKAGE")"
-          PACKAGE_NAME="$(basename "$PACKAGE")"
-          (cd "$PACKAGE_DIR" && sha256sum "$PACKAGE_NAME") > "$PACKAGE.sha256"
-          (cd "$PACKAGE_DIR" && sha256sum -c "$PACKAGE_NAME.sha256")
-          cat "$PACKAGE.sha256"
-
-      - name: Smoke-test Debian package installation
-        shell: bash
-        run: |
-          set -euo pipefail
-          PACKAGE="$(realpath "${{ steps.package.outputs.package }}")"
-          sudo mkdir -p \
-            /etc/xdg/menus \
-            /usr/local/share/applications \
-            /usr/local/share/desktop-directories \
-            /usr/local/share/mime/packages \
-            /usr/local/share/icons/hicolor
-          sudo apt-get install -y "$PACKAGE"
-
-          INSTALLED_VERSION="$(dpkg-query -W -f='${Version}' pindb)"
-          EXPECTED_VERSION="${{ needs.prepare.outputs.deb_package_version }}"
-          if [[ "$INSTALLED_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "Installed Debian version mismatch: expected $EXPECTED_VERSION, got $INSTALLED_VERSION"
-            exit 1
-          fi
-
-          mapfile -t LAUNCHERS < <(find /opt/pindb -type f -path '*/bin/PinDB' -executable)
-          mapfile -t HELPERS < <(find /opt/pindb -type f -path '*/bin/pindb-update-helper' -executable)
-          if [[ "${#LAUNCHERS[@]}" -ne 1 || "${#HELPERS[@]}" -ne 1 ]]; then
-            echo "Installed Debian package is missing the expected executable launcher/helper."
-            printf 'Launchers: %s\n' "${LAUNCHERS[*]:-}"
-            printf 'Helpers: %s\n' "${HELPERS[*]:-}"
-            exit 1
-          fi
-
-      - name: Upload Debian release artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: pindb-deb-${{ needs.prepare.outputs.version }}
-          path: |
-            ${{ steps.package.outputs.package }}
-            ${{ steps.package.outputs.package }}.sha256
-          if-no-files-found: error
-
-  build-rpm:
-    name: Build Fedora RPM
-    needs: prepare
-    runs-on: ubuntu-24.04
-    container:
-      image: fedora:45
-    # The runner sets HOME=/github/home, while Java's user.home can be /root.
-    # Keep Gradle and setup-java's dependency and wrapper caches together.
-    env:
-      GRADLE_USER_HOME: /github/home/.gradle
-
-    steps:
-      - name: Install Fedora build tools
-        run: |
-          dnf install -y \
-            git \
-            rpm-build \
-            desktop-file-utils \
-            cpio \
-            findutils \
-            gzip \
-            tar \
-            which
-
-      - name: Check out release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-
-      - name: Set up Java 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
-          cache-path: ${{ env.GRADLE_USER_HOME }}/caches
-
-      - name: Configure CI Maven Central mirror
-        shell: bash
-        run: |
-          cat > /tmp/ci-maven-mirror.gradle <<'EOF'
-          allprojects {
-              repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-                  mavenCentral()
-              }
-          }
-          EOF
-
-      - name: Build RPM package
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          for attempt in 1 2 3; do
-            extra_args=()
-            if [[ "$attempt" -gt 1 ]]; then
-              extra_args+=(--refresh-dependencies)
-            fi
-            if ./gradlew --no-daemon --init-script /tmp/ci-maven-mirror.gradle "${extra_args[@]}" clean test packageRpm \
-              -PappVersion="${{ needs.prepare.outputs.version }}"; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              exit 1
-            fi
-            echo "Gradle dependency resolution failed; retrying RPM release build (attempt $((attempt + 1))/3)."
-            sleep $((attempt * 5))
-          done
-
-      - name: Verify Fedora Gradle cache contents
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GRADLE_USER_HOME" = "$HOME/.gradle"
-          test -n "$(find "$GRADLE_USER_HOME/caches/modules-2/files-2.1" -type f -name '*.jar' -print -quit)"
-          test -n "$(find "$GRADLE_USER_HOME/wrapper/dists" -type f -path '*/bin/gradle' -print -quit)"
-          echo "Verified Gradle dependency and wrapper caches in $GRADLE_USER_HOME"
-
-      - name: Verify RPM package
-        id: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t PACKAGES < <(find build/packages -maxdepth 1 -type f -name '*.rpm')
-          if [[ "${#PACKAGES[@]}" -ne 1 ]]; then
-            echo "Expected exactly one RPM package; found ${#PACKAGES[@]}."
-            printf '%s\n' "${PACKAGES[@]}"
-            exit 1
-          fi
-
-          RPM="${PACKAGES[0]}"
-          ACTUAL_VERSION="$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$RPM")"
-          EXPECTED_VERSION="${{ needs.prepare.outputs.rpm_package_version }}"
-          if [[ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "Expected RPM version: $EXPECTED_VERSION"
-            echo "Actual RPM version:   $ACTUAL_VERSION"
-            exit 1
-          fi
-
-          rpm -qpi "$RPM"
-          rpm -qpl "$RPM"
-
-          RPM_SCRIPTS="$(rpm -qp --scripts "$RPM")"
-          if grep -Fq 'rpm -q --whatprovides' <<< "$RPM_SCRIPTS"; then
-            echo "RPM scriptlets must not start a nested rpm ownership query."
-            printf '%s\n' "$RPM_SCRIPTS"
-            exit 1
-          fi
-          if ! grep -Fq 'if [ "$1" -eq 0 ]; then' <<< "$RPM_SCRIPTS"; then
-            echo "RPM desktop cleanup must be restricted to a real uninstall."
-            printf '%s\n' "$RPM_SCRIPTS"
-            exit 1
-          fi
-
-          EXTRACT_DIR="$(mktemp -d)"
-          trap 'rm -rf "$EXTRACT_DIR"' EXIT
-          (
-            cd "$EXTRACT_DIR"
-            rpm2cpio "$GITHUB_WORKSPACE/$RPM" | cpio -idmu
-          )
-
-          mapfile -t HELPERS < <(find "$EXTRACT_DIR" -type f -path '*/bin/pindb-update-helper')
-          if [[ "${#HELPERS[@]}" -ne 1 || ! -x "${HELPERS[0]:-}" ]]; then
-            echo "The RPM must contain exactly one executable PinDB update helper."
-            printf '%s\n' "${HELPERS[@]}"
-            exit 1
-          fi
-
-          mapfile -t DESKTOP_FILES < <(find "$EXTRACT_DIR" -type f -iname '*pindb*.desktop')
-          if [[ "${#DESKTOP_FILES[@]}" -ne 1 ]]; then
-            echo "Expected exactly one PinDB desktop entry; found ${#DESKTOP_FILES[@]}."
-            printf '%s\n' "${DESKTOP_FILES[@]}"
-            exit 1
-          fi
-
-          DESKTOP_FILE="${DESKTOP_FILES[0]}"
-          desktop-file-validate "$DESKTOP_FILE"
-
-          if ! grep -Eq '^Exec=.*/PinDB([[:space:]]|$)' "$DESKTOP_FILE"; then
-            echo "The desktop entry does not reference the packaged PinDB launcher."
-            cat "$DESKTOP_FILE"
-            exit 1
-          fi
-
-          if ! grep -Eq '^Icon=.+' "$DESKTOP_FILE"; then
-            echo "The desktop entry does not define an icon."
-            cat "$DESKTOP_FILE"
-            exit 1
-          fi
-
-          if ! find "$EXTRACT_DIR" -type f -iname '*pindb*.png' -print -quit | grep -q .; then
-            echo "The RPM does not contain a PinDB PNG icon."
-            exit 1
-          fi
-
-          echo "package=$RPM" >> "$GITHUB_OUTPUT"
-
-      - name: Generate RPM checksum
-        shell: bash
-        run: |
-          PACKAGE="${{ steps.package.outputs.package }}"
-          PACKAGE_DIR="$(dirname "$PACKAGE")"
-          PACKAGE_NAME="$(basename "$PACKAGE")"
-          (cd "$PACKAGE_DIR" && sha256sum "$PACKAGE_NAME") > "$PACKAGE.sha256"
-          (cd "$PACKAGE_DIR" && sha256sum -c "$PACKAGE_NAME.sha256")
-          cat "$PACKAGE.sha256"
-
-      - name: Smoke-test Fedora RPM installation
-        shell: bash
-        run: |
-          set -euo pipefail
-          PACKAGE="${{ steps.package.outputs.package }}"
-          mkdir -p \
-            /etc/xdg/menus \
-            /usr/local/share/applications \
-            /usr/local/share/desktop-directories \
-            /usr/local/share/mime/packages \
-            /usr/local/share/icons/hicolor
-          dnf install -y "$PACKAGE"
-
-          INSTALLED_VERSION="$(rpm -q --qf '%{VERSION}-%{RELEASE}' pindb)"
-          EXPECTED_VERSION="${{ needs.prepare.outputs.rpm_package_version }}"
-          if [[ "$INSTALLED_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "Installed RPM version mismatch: expected $EXPECTED_VERSION, got $INSTALLED_VERSION"
-            exit 1
-          fi
-
-          mapfile -t LAUNCHERS < <(find /opt/pindb -type f -path '*/bin/PinDB' -executable)
-          mapfile -t HELPERS < <(find /opt/pindb -type f -path '*/bin/pindb-update-helper' -executable)
-          if [[ "${#LAUNCHERS[@]}" -ne 1 || "${#HELPERS[@]}" -ne 1 ]]; then
-            echo "Installed RPM is missing the expected executable launcher/helper."
-            printf 'Launchers: %s\n' "${LAUNCHERS[*]:-}"
-            printf 'Helpers: %s\n' "${HELPERS[*]:-}"
-            exit 1
-          fi
-
-      - name: Upload RPM release artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: pindb-rpm-${{ needs.prepare.outputs.version }}
-          path: |
-            ${{ steps.package.outputs.package }}
-            ${{ steps.package.outputs.package }}.sha256
-          if-no-files-found: error
-
   publish:
     name: Verify assets and publish release
     needs:
       - prepare
-      - build-deb
-      - build-rpm
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Download built packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          path: release-assets
-          merge-multiple: true
-
-      - name: List release files
-        run: find release-assets -maxdepth 1 -type f -printf '%f\n' | sort
-
-      - name: Upload verified Linux files to draft release
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t FILES < <(find release-assets -maxdepth 1 -type f | sort)
-          if [[ "${#FILES[@]}" -ne 4 ]]; then
-            echo "Expected two Linux packages and two checksum files; found ${#FILES[@]}."
-            printf '%s\n' "${FILES[@]}"
-            exit 1
-          fi
-
-          gh release upload \
-            "${{ needs.prepare.outputs.tag }}" \
-            --repo "$GITHUB_REPOSITORY" \
-            "${FILES[@]}" \
-            --clobber
-
       - name: Require dispatched platform builds to succeed
         shell: bash
         run: |
@@ -669,24 +279,11 @@ jobs:
           TAG="${{ needs.prepare.outputs.tag }}"
           VERSION="${{ needs.prepare.outputs.version }}"
 
-          DEB_NAME="$(find release-assets -maxdepth 1 -type f -name '*.deb' -printf '%f\n')"
-          RPM_NAME="$(find release-assets -maxdepth 1 -type f -name '*.rpm' -printf '%f\n')"
-          if [[ -z "$DEB_NAME" || -z "$RPM_NAME" ]]; then
-            echo "Could not determine Linux package filenames."
-            exit 1
-          fi
-
           EXPECTED=(
-            "$DEB_NAME"
-            "$DEB_NAME.sha256"
-            "$RPM_NAME"
-            "$RPM_NAME.sha256"
             "PinDB-${VERSION}-windows-x64.exe"
             "PinDB-${VERSION}-windows-x64.exe.sha256"
             "PinDB-${VERSION}-macos-arm64.pkg"
             "PinDB-${VERSION}-macos-arm64.pkg.sha256"
-            "PinDB-${VERSION}-macos-x64.pkg"
-            "PinDB-${VERSION}-macos-x64.pkg.sha256"
           )
 
           mapfile -t EXPECTED_SORTED < <(printf '%s\n' "${EXPECTED[@]}" | sort)
@@ -735,8 +332,8 @@ jobs:
               | sort
           )
 
-          if [[ "${#ASSETS[@]}" -ne 10 ]]; then
-            echo "Expected exactly 10 release assets before publication; found ${#ASSETS[@]}."
+          if [[ "${#ASSETS[@]}" -ne 4 ]]; then
+            echo "Expected exactly 4 release assets before publication; found ${#ASSETS[@]}."
             exit 1
           fi
 
@@ -748,8 +345,8 @@ jobs:
           done
 
           mapfile -t CHECKSUMS < <(find "$VERIFY_DIR" -maxdepth 1 -type f -name '*.sha256' -printf '%f\n' | sort)
-          if [[ "${#CHECKSUMS[@]}" -ne 5 ]]; then
-            echo "Expected five checksum files; found ${#CHECKSUMS[@]}."
+          if [[ "${#CHECKSUMS[@]}" -ne 2 ]]; then
+            echo "Expected two checksum files; found ${#CHECKSUMS[@]}."
             printf '%s\n' "${CHECKSUMS[@]}"
             exit 1
           fi

@@ -28,13 +28,14 @@ class CiHardeningRegressionTest {
     }
 
     @Test
-    void ciRunsCoverageJavaFxAndPackageLifecycleGates() throws Exception {
+    void ciRunsCoverageJavaFxAndSupportedPackageGates() throws Exception {
         String linux = workflow(".github/workflows/ci.yml");
         String macos = workflow(".github/workflows/macos-ci.yml");
         String windows = workflow(".github/workflows/windows-ci.yml");
 
-        assertTrue(linux.contains("clean check packageDeb"));
-        assertTrue(linux.contains("clean check packageRpm"));
+        assertTrue(linux.contains("clean check"));
+        assertFalse(linux.contains("packageDeb"));
+        assertFalse(linux.contains("packageRpm"));
         assertTrue(macos.contains("clean check packageMacPkg"));
         assertTrue(windows.contains("clean check packageWindows"));
 
@@ -44,10 +45,11 @@ class CiHardeningRegressionTest {
         assertTrue(linux.contains("maven-central.storage-download.googleapis.com/maven2/"));
         assertTrue(linux.contains("--init-script"));
 
-        assertTrue(linux.contains("Smoke-test Debian install, upgrade, and uninstall"));
-        assertTrue(linux.contains("scripts/deb-package-lifecycle-smoke.sh"));
-        assertTrue(linux.contains("Smoke-test RPM install, upgrade, and uninstall"));
-        assertTrue(linux.contains("scripts/rpm-package-lifecycle-smoke.sh"));
+        assertTrue(linux.contains("DropdownThemeUiTest"));
+        assertTrue(linux.contains("PrintServiceUiTest"));
+        assertTrue(macos.contains("release_arch: arm64"));
+        assertFalse(macos.contains("macos-15-intel"));
+        assertTrue(windows.contains("windows-installer-safety-smoke.ps1"));
     }
 
     @Test
@@ -65,7 +67,7 @@ class CiHardeningRegressionTest {
     }
 
     @Test
-    void workflowsPinFedoraAndGithubActions() throws Exception {
+    void workflowsPinGithubActions() throws Exception {
         List<String> workflows = List.of(
                 ".github/workflows/ci.yml",
                 ".github/workflows/macos-ci.yml",
@@ -95,32 +97,6 @@ class CiHardeningRegressionTest {
             }
         }
 
-        String linuxCi = workflow(".github/workflows/ci.yml");
-        String release = workflow(".github/workflows/release.yml");
-        assertTrue(linuxCi.contains("image: fedora:45"));
-        assertTrue(release.contains("image: fedora:45"));
-        assertFalse(linuxCi.contains("fedora:latest"));
-        assertFalse(release.contains("fedora:latest"));
-    }
-
-    @Test
-    void fedoraCiAndReleaseUseTheSameGradleHomeForBuildAndCache() throws Exception {
-        for (String path : List.of(".github/workflows/ci.yml", ".github/workflows/release.yml")) {
-            String workflow = workflow(path);
-            String jobName = path.endsWith("/ci.yml") ? "  test-and-package-rpm:" : "  build-rpm:";
-            int start = workflow.indexOf(jobName);
-            assertTrue(start >= 0, path);
-            String rpm = workflow.substring(start).split("\\n  [a-zA-Z0-9_-]+:", 2)[0];
-
-            assertTrue(rpm.contains("GRADLE_USER_HOME: /github/home/.gradle"), path);
-            assertTrue(rpm.contains("cache: gradle"), path);
-            assertTrue(rpm.contains("cache-path: ${{ env.GRADLE_USER_HOME }}/caches"), path);
-            assertTrue(rpm.contains("Verify Fedora Gradle cache contents"), path);
-            assertTrue(rpm.contains("caches/modules-2/files-2.1"), path);
-            assertTrue(rpm.contains("wrapper/dists"), path);
-            assertTrue(rpm.indexOf("Verify Fedora Gradle cache contents") > rpm.indexOf("packageRpm"), path);
-            assertTrue(rpm.indexOf("GRADLE_USER_HOME:") < rpm.indexOf("    steps:"), path);
-        }
     }
 
     @Test

@@ -21,10 +21,13 @@ class ReleaseWorkflowRegressionTest {
         assertTrue(workflow.contains("Require dispatched platform builds to succeed"));
         assertTrue(workflow.contains("gh run watch \"$WINDOWS_RUN_ID\""));
         assertTrue(workflow.contains("gh run watch \"$MACOS_RUN_ID\""));
-        assertTrue(workflow.contains("Smoke-test Debian package installation"));
-        assertTrue(workflow.contains("Smoke-test Fedora RPM installation"));
-        assertTrue(workflow.contains("Expected exactly 10 release assets before publication"));
-        assertTrue(workflow.contains("Expected five checksum files"));
+        assertFalse(workflow.contains("build-deb:"));
+        assertFalse(workflow.contains("build-rpm:"));
+        assertFalse(workflow.contains("macos-x64.pkg"));
+        assertTrue(workflow.contains("PinDB-${VERSION}-windows-x64.exe.sha256"));
+        assertTrue(workflow.contains("PinDB-${VERSION}-macos-arm64.pkg.sha256"));
+        assertTrue(workflow.contains("Expected exactly 4 release assets before publication"));
+        assertTrue(workflow.contains("Expected two checksum files"));
         assertTrue(workflow.contains("--draft=false"));
         assertTrue(workflow.contains("Recovering incomplete published release"));
         assertTrue(workflow.contains("gh release edit \"$RAW_TAG\" --repo \"$GITHUB_REPOSITORY\" --draft"));
@@ -52,6 +55,10 @@ class ReleaseWorkflowRegressionTest {
         assertTrue(macos.contains("workflow_dispatch:"));
         assertTrue(windows.contains("run_key:"));
         assertTrue(macos.contains("run_key:"));
+        assertTrue(macos.contains("release_arch: arm64"));
+        assertFalse(macos.contains("macos-15-intel"));
+        assertFalse(macos.contains("macos-x64.pkg"));
+        assertTrue(macos.contains("Expected exactly two macOS release files"));
         assertTrue(windows.contains("(\\.\\d+){0,2}"),
                 "Windows releases must accept four-part hotfix tags.");
         assertTrue(macos.contains("(\\.[0-9]+){0,2}"),

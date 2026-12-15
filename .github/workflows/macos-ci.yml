@@ -24,9 +24,6 @@ jobs:
           - runner: macos-15
             release_arch: arm64
             machine_arch: arm64
-          - runner: macos-15-intel
-            release_arch: x64
-            machine_arch: x86_64
 
     runs-on: ${{ matrix.runner }}
 

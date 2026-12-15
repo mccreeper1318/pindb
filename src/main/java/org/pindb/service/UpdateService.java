@@ -48,6 +48,7 @@ public final class UpdateService {
     }
 
     public Optional<ReleaseInfo> checkForUpdate(boolean includePrereleases) throws IOException, InterruptedException {
+        if (!supportsCurrentArchitecture()) return Optional.empty();
         HttpRequest request = HttpRequest.newBuilder(RELEASES_API).timeout(Duration.ofSeconds(30))
                 .header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "PinDB/" + AppVersion.VERSION).GET().build();
@@ -62,6 +63,7 @@ public final class UpdateService {
 
     Optional<ReleaseInfo> selectUpdate(List<Map<String, Object>> releases, Version current,
                                        boolean includePrereleases) {
+        if (!supportsCurrentArchitecture()) return Optional.empty();
         Optional<NativePackageType> packageType = currentPackageType();
         if (packageType.isEmpty()) {
             return Optional.empty();
@@ -153,7 +155,10 @@ public final class UpdateService {
     }
 
     public boolean supportsCurrentArchitecture() {
-        return architecture != SystemArchitecture.UNKNOWN;
+        // Official installers from 0.5.0-beta.5 onward are Windows x64 and Apple Silicon only.
+        // Legacy package parsing and source builds remain available independently of this policy.
+        return (operatingSystem == OperatingSystem.WINDOWS && architecture == SystemArchitecture.X86_64)
+                || (operatingSystem == OperatingSystem.MACOS && architecture == SystemArchitecture.AARCH64);
     }
 
     static Optional<NativePackageType> packageTypeFor(OperatingSystem operatingSystem,

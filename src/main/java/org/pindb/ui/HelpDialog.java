@@ -21,6 +21,8 @@ public final class HelpDialog extends Dialog<Void> {
                 tab("Getting Started", """
                         # Getting Started
 
+                        Official installers are provided for Windows x64 and macOS Apple Silicon. Intel Mac and Linux packages from earlier releases remain available as historical downloads; no new official packages are planned for those platforms at present.
+
                         1. Choose **Create New Database** from the launcher.
                         2. Name the database and choose where its `.pindb` file should be saved.
                         3. Add and arrange fields. Field definitions and display settings are stored inside the file.

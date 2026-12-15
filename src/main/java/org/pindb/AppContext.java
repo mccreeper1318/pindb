@@ -106,10 +106,10 @@ public final class AppContext {
         }
         if (!updateService.supportsCurrentArchitecture()) {
             if (launcher != null) {
-                launcher.setUpdateStatus("Updates unavailable: unsupported system architecture");
+                launcher.setUpdateStatus("Updates unavailable: unsupported platform");
             }
             if (manual) {
-                UiUtil.information(owner, "Unsupported System Architecture", unsupportedArchitectureMessage());
+                UiUtil.information(owner, "Unsupported Platform", unsupportedArchitectureMessage());
             }
             return;
         }
@@ -172,8 +172,10 @@ public final class AppContext {
     static String unsupportedArchitectureMessage() {
         String architecture = System.getProperty("os.arch", "").trim();
         String detected = architecture.isBlank() ? "unknown" : architecture;
-        return "PinDB cannot automatically select an update package for this system architecture (" + detected
-                + "). Download the correct package manually from GitHub Releases.";
+        return "PinDB cannot automatically select an update package for this platform (" 
+                + System.getProperty("os.name", "unknown") + ", " + detected + "). "
+                + "Official releases support Windows x64 and macOS Apple Silicon only. "
+                + "Historical packages remain available on GitHub Releases; your databases are unchanged.";
     }
 
     private static Throwable unwrap(Throwable throwable) {

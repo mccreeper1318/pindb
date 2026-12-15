@@ -44,6 +44,11 @@ jobs:
           RAW_TAG="$RELEASE_TAG"
           VERSION="$RAW_TAG"
 
+          if [[ "$GITHUB_REF" != "refs/tags/$RAW_TAG" ]]; then
+            echo "Select the exact release tag as the workflow ref: $RAW_TAG"
+            exit 1
+          fi
+
           if [[ "$VERSION" == v.* ]]; then
             VERSION="${VERSION#v.}"
           elif [[ "$VERSION" == v* ]]; then
@@ -74,9 +79,6 @@ jobs:
           - runner: macos-15
             release_arch: arm64
             machine_arch: arm64
-          - runner: macos-15-intel
-            release_arch: x64
-            machine_arch: x86_64
 
     runs-on: ${{ matrix.runner }}
 
@@ -183,13 +185,11 @@ jobs:
           EXPECTED=(
             "PinDB-${VERSION}-macos-arm64.pkg"
             "PinDB-${VERSION}-macos-arm64.pkg.sha256"
-            "PinDB-${VERSION}-macos-x64.pkg"
-            "PinDB-${VERSION}-macos-x64.pkg.sha256"
           )
 
           mapfile -t FILES < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
-          if [[ "${#FILES[@]}" -ne 4 ]]; then
-            echo "Expected exactly four macOS release files; found ${#FILES[@]}."
+          if [[ "${#FILES[@]}" -ne 2 ]]; then
+            echo "Expected exactly two macOS release files; found ${#FILES[@]}."
             printf '%s\n' "${FILES[@]}"
             exit 1
           fi
@@ -204,7 +204,6 @@ jobs:
           (
             cd release-assets
             sha256sum -c "PinDB-${VERSION}-macos-arm64.pkg.sha256"
-            sha256sum -c "PinDB-${VERSION}-macos-x64.pkg.sha256"
           )
 
           printf '%s\n' "${FILES[@]}"
@@ -231,25 +230,19 @@ jobs:
           FINAL_NAMES=(
             "PinDB-${VERSION}-macos-arm64.pkg"
             "PinDB-${VERSION}-macos-arm64.pkg.sha256"
-            "PinDB-${VERSION}-macos-x64.pkg"
-            "PinDB-${VERSION}-macos-x64.pkg.sha256"
           )
 
           PACKAGE_NAMES=(
             "PinDB-${VERSION}-macos-arm64.pkg"
-            "PinDB-${VERSION}-macos-x64.pkg"
           )
 
           CHECKSUM_NAMES=(
             "PinDB-${VERSION}-macos-arm64.pkg.sha256"
-            "PinDB-${VERSION}-macos-x64.pkg.sha256"
           )
 
           PROMOTION_NAMES=(
             "PinDB-${VERSION}-macos-arm64.pkg.sha256"
             "PinDB-${VERSION}-macos-arm64.pkg"
-            "PinDB-${VERSION}-macos-x64.pkg.sha256"
-            "PinDB-${VERSION}-macos-x64.pkg"
           )
 
           declare -A STAGE_NAMES
@@ -475,4 +468,4 @@ jobs:
             fi
           done
 
-          echo "Published and verified four macOS release assets without destructive clobbering."
+          echo "Published and verified two macOS release assets without destructive clobbering."
