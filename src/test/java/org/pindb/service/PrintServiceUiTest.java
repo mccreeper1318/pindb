@@ -482,6 +482,75 @@ class PrintServiceUiTest {
         });
     }
 
+    @Test
+    void printedTableEndsAtLastRowWithoutBorderInUnusedPageSpace() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition code = field(1, "Code", FieldType.TEXT, 0);
+            FieldDefinition description = field(2, "Description", FieldType.TEXT, 1);
+            List<FieldDefinition> fields = List.of(code, description);
+            DatabaseInfo info = new DatabaseInfo(Path.of("border-test.pindb"), "Sample Report", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            List<RecordData> records = new ArrayList<>();
+            for (int i = 0; i < 25; i++) {
+                records.add(new RecordData(i + 1, now, now, null,
+                        new LinkedHashMap<>(Map.of(1L, "A" + i, 2L, "Example entry"))));
+            }
+
+            for (boolean landscape : List.of(false, true)) {
+                PrintService.PrintArea area = landscape
+                        ? new PrintService.PrintArea(684, 504) : new PrintService.PrintArea(504, 684);
+                for (boolean repeatHeadings : List.of(false, true)) {
+                    PrintOptions options = new PrintOptions(PrintArrangement.COLUMNS,
+                            landscape, true, true, true, repeatHeadings, false,
+                            List.of(1L, 2L), Map.of(1L, 1.0, 2L, 3.0));
+                    for (List<RecordData> sample : List.of(List.<RecordData>of(),
+                            records.subList(0, 1), records)) {
+                        List<Node> pages = PrintService.printablePages(info, fields, sample, options, area);
+                        if (sample.size() == records.size()) {
+                            assertTrue(pages.size() > 1, "Need a partially filled final page.");
+                        }
+                        BorderPane page = (BorderPane) pages.getLast();
+                        double[] blankStrip = PrintService.withPageLayout(page, area, printable -> {
+                            BorderPane report = (BorderPane) printable;
+                            GridPane grid = (GridPane) report.getCenter();
+                            double lastCellBottom = grid.getChildren().stream()
+                                    .mapToDouble(cell -> cell.getBoundsInParent().getMaxY())
+                                    .max().orElseThrow();
+
+                            assertEquals(lastCellBottom, grid.getHeight(), 1.0,
+                                    "The outer border must stop at the last populated row.");
+                            assertEquals(report.getTop().getBoundsInParent().getMaxY() + 8,
+                                    grid.getLayoutY(), 1.0, "The table must stay at the top of the body.");
+                            assertEquals(grid.getColumnConstraints().getFirst().getPrefWidth() * 3,
+                                    grid.getColumnConstraints().get(1).getPrefWidth(), 0.01);
+                            assertEquals("Page " + pages.size() + " of " + pages.size(),
+                                    ((Label) report.getBottom()).getText());
+                            double gridBottom = grid.getBoundsInParent().getMaxY();
+                            double footerTop = report.getBottom().getBoundsInParent().getMinY();
+                            assertTrue(footerTop - gridBottom > 40,
+                                    "Unused page space should remain below the table.");
+                            return new double[]{grid.getBoundsInParent().getMinX(),
+                                    grid.getBoundsInParent().getMaxX(), (gridBottom + footerTop) / 2};
+                        });
+
+                        // Check the actual rendered output, including the position
+                        // of the former extended border, not just layout properties.
+                        var image = PrintService.renderFallbackPage(page, area);
+                        int y = (int) Math.round(blankStrip[2] * image.getHeight() / area.height());
+                        int fromX = Math.max(0, (int) Math.floor(blankStrip[0] * image.getWidth() / area.width()));
+                        int toX = Math.min(image.getWidth() - 1,
+                                (int) Math.ceil(blankStrip[1] * image.getWidth() / area.width()));
+                        for (int x = fromX; x <= toX; x++) {
+                            assertEquals(0xffffffff, image.getRGB(x, y),
+                                    "Blank space below the table must be white and unbordered.");
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     private static Button button(Stage stage, String text) {
         return stage.getScene().getRoot().lookupAll(".button").stream()
                 .filter(node -> node instanceof Button button && button.getText().equals(text))
