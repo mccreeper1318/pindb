@@ -121,8 +121,18 @@ if expected_version:
         raise SystemExit(f"Unexpected CFBundleVersion: {actual_version!r}; expected {expected_version!r}")
     receipts = [ET.parse(path).getroot() for path in Path(expanded_path).rglob("PackageInfo")]
     versions = [p.get("version") for p in receipts if p.get("identifier") == expected_identifier]
-    if versions != [expected_version]:
-        raise SystemExit(f"Unexpected native PKG version(s): {versions!r}; expected {expected_version!r}")
+    # JDK 25 jpackage emits a component receipt with version "0" even
+    # when the application bundle has the requested --app-version.
+    # Preserve the exact identity and bundle version checks. Do not treat
+    # arbitrary receipt versions as valid or confuse receipt metadata with
+    # CFBundleVersion. The installer smoke test verifies actual upgrades.
+    if len(versions) != 1 or versions[0] not in ("0", expected_version):
+        raise SystemExit(
+            f"Unexpected native PKG version(s): {versions!r}; expected "
+            f"one jpackage component receipt (0 or {expected_version!r})"
+        )
+    print(f"Verified application bundle version: {actual_version}")
+    print(f"Verified component receipt version: {versions[0]}")
 
 bundle_identifier = plist.get("CFBundleIdentifier")
 if bundle_identifier != expected_identifier:

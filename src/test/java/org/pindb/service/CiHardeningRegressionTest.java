@@ -73,6 +73,13 @@ class CiHardeningRegressionTest {
             assertFalse(nativeWorkflow.contains("contents: write"));
         }
         assertTrue(macos.contains("macos-installer-upgrade-smoke.sh"));
+        String verifier = Files.readString(Path.of("packaging/macos/verify-package.sh"));
+        assertTrue(verifier.contains("actual_version != expected_version"));
+        assertTrue(verifier.contains("versions[0] not in (\"0\", expected_version)"));
+        String smoke = Files.readString(Path.of("scripts/macos-installer-upgrade-smoke.sh"));
+        assertTrue(smoke.contains("sudo installer -pkg"));
+        assertTrue(smoke.contains("CFBundleVersion"));
+        assertTrue(smoke.contains("pkgutil --pkg-info"));
     }
 
     @Test

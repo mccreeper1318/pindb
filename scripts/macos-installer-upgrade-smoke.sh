@@ -37,6 +37,13 @@ sqlite3 "$DATABASE" 'CREATE TABLE fixture (value TEXT); INSERT INTO fixture VALU
 shasum -a 256 "$SETTINGS" "$DATABASE" > "$WORK/fixtures.sha256"
 versions=(0.5.0-beta.4 0.5.0-beta.4.test.1 0.5.0-beta.4.test.2 0.5.0-beta.5)
 native=(1.5.0 2.0.1 2.0.2 2.10.0)
+# Exercise the actual downloadable candidate as well as representative
+# fixtures when testing within the Beta 5 allocation.
+if [[ "$CI_APP_VERSION" =~ ^0\.5\.0-beta\.4\.test\.([0-9]+)$ ]] &&
+   [[ "${BASH_REMATCH[1]}" -gt 2 ]]; then
+  versions=(0.5.0-beta.4 0.5.0-beta.4.test.1 0.5.0-beta.4.test.2 "$CI_APP_VERSION" 0.5.0-beta.5)
+  native=(1.5.0 2.0.1 2.0.2 "$CI_NATIVE_VERSION" 2.10.0)
+fi
 for i in "${!versions[@]}"; do
   VERSION="${versions[$i]}"
   EXPECTED="${native[$i]}"
@@ -52,7 +59,10 @@ for i in "${!versions[@]}"; do
   [[ -x "$APP/Contents/MacOS/PinDB" ]]
   ACTUAL="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
   [[ "$ACTUAL" == "$EXPECTED" ]] || { echo "Expected installed version $EXPECTED, got $ACTUAL"; exit 1; }
-  find "$APP/Contents/app" -type f -name "pindb-$VERSION.jar" | grep -q .
+  [[ -n "$(find "$APP/Contents/app" -type f -name "pindb-$VERSION.jar" -print)" ]] ||
+    { echo "Installed application is missing the expected PinDB JAR: $VERSION"; exit 1; }
+  # Confirm the native Installer registered the same package identity.
+  pkgutil --pkg-info "$ID"
   shasum -a 256 -c "$WORK/fixtures.sha256"
 done
 echo "Verified Apple Silicon fresh install, sequential test upgrades and official Beta 5 upgrade."
