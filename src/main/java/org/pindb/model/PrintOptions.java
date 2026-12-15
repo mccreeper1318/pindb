@@ -13,11 +13,13 @@ public record PrintOptions(
         boolean includeSummaries,
         List<Long> fieldIds,
         Map<Long, Double> columnWidthWeights,
-        String reportTitle
+        String reportTitle,
+        PrintMargins margins
 ) {
     public static final int MAX_REPORT_TITLE_LENGTH = 160;
 
     public PrintOptions {
+        margins = margins == null ? PrintMargins.NORMAL : margins;
         reportTitle = reportTitle == null ? "" : reportTitle.strip();
         if (reportTitle.length() > MAX_REPORT_TITLE_LENGTH) {
             throw new IllegalArgumentException("Report title must be at most " + MAX_REPORT_TITLE_LENGTH + " characters.");
@@ -60,6 +62,23 @@ public record PrintOptions(
     ) {
         this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
                 repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, "");
+    }
+
+    // Preserve callers that specify a title but not margins.
+    public PrintOptions(
+            PrintArrangement arrangement,
+            boolean landscape,
+            boolean showDatabaseName,
+            boolean showPrintDate,
+            boolean showPageNumbers,
+            boolean repeatHeadings,
+            boolean includeSummaries,
+            List<Long> fieldIds,
+            Map<Long, Double> columnWidthWeights,
+            String reportTitle
+    ) {
+        this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
+                repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, reportTitle, PrintMargins.NORMAL);
     }
 
     /** Resolves the displayed title without changing the database name. */

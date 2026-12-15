@@ -25,12 +25,14 @@ import org.pindb.db.DatabaseService;
 import org.pindb.model.FieldDefinition;
 import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
+import org.pindb.model.PrintMargins;
 import org.pindb.service.SettingsService;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
 
@@ -47,7 +49,8 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                               List<FieldDefinition> fields, PrintOptions initial) {
         initOwner(owner);
         setTitle("Print Database");
-        setHeaderText("Choose formatting, field selection, order, and relative column widths before previewing");
+        setHeaderText("Choose formatting, page margins, fields, and column widths before previewing");
+        setResizable(true);
         ButtonType print = new ButtonType("Continue", ButtonBar.ButtonData.OK_DONE);
         getDialogPane().getButtonTypes().addAll(print, ButtonType.CANCEL);
 
@@ -65,6 +68,73 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                         ? "Landscape" : "Portrait")
                 : (initial.landscape() ? "Landscape" : "Portrait"));
         orientation.setMaxWidth(Double.MAX_VALUE);
+
+        PrintMargins startingMargins = initial == null ? PrintMargins.NORMAL : initial.margins();
+        ComboBox<String> marginPreset = new ComboBox<>(FXCollections.observableArrayList(
+                "Narrow (0.5 in)", "Normal (1 in)", "Wide (1.5 in)", "Custom"));
+        marginPreset.setId("print-margin-preset");
+        marginPreset.setMaxWidth(Double.MAX_VALUE);
+        TextField topMargin = marginInput("print-margin-top", startingMargins.top());
+        TextField bottomMargin = marginInput("print-margin-bottom", startingMargins.bottom());
+        TextField leftMargin = marginInput("print-margin-left", startingMargins.left());
+        TextField rightMargin = marginInput("print-margin-right", startingMargins.right());
+        List<TextField> marginInputs = List.of(topMargin, bottomMargin, leftMargin, rightMargin);
+        Label marginHelp = new Label("Margins are in inches. Printer minimums may increase them; preview shows the effective margins.");
+        marginHelp.setWrapText(true);
+        marginHelp.getStyleClass().add("muted-label");
+        Label marginError = new Label();
+        marginError.setWrapText(true);
+        marginError.setVisible(false);
+        marginError.managedProperty().bind(marginError.visibleProperty());
+        boolean[] updatingMargins = {false};
+        Runnable syncMargins = () -> {
+            if (updatingMargins[0]) return;
+            updatingMargins[0] = true;
+            try {
+                PrintMargins value = readMargins(marginInputs);
+                marginPreset.setValue(presetFor(value));
+                marginError.setVisible(false);
+                getDialogPane().lookupButton(print).setDisable(false);
+            } catch (IllegalArgumentException exception) {
+                marginPreset.setValue("Custom");
+                marginError.setText("Enter a non-negative number for each margin.");
+                marginError.setVisible(true);
+                getDialogPane().lookupButton(print).setDisable(true);
+            } finally {
+                updatingMargins[0] = false;
+            }
+        };
+        marginPreset.setValue(presetFor(startingMargins));
+        marginPreset.valueProperty().addListener((observable, oldValue, newValue) -> {
+            if (updatingMargins[0]) return;
+            PrintMargins preset = switch (newValue == null ? "Custom" : newValue) {
+                case "Narrow (0.5 in)" -> PrintMargins.NARROW;
+                case "Normal (1 in)" -> PrintMargins.NORMAL;
+                case "Wide (1.5 in)" -> PrintMargins.WIDE;
+                default -> null;
+            };
+            if (preset != null) {
+                updatingMargins[0] = true;
+                try {
+                    double[] values = {preset.top(), preset.bottom(), preset.left(), preset.right()};
+                    for (int i = 0; i < values.length; i++) {
+                        marginInputs.get(i).setText(inchesText(values[i]));
+                    }
+                } finally {
+                    updatingMargins[0] = false;
+                }
+                syncMargins.run();
+            }
+        });
+        marginInputs.forEach(input -> input.textProperty().addListener((o, oldValue, newValue) -> syncMargins.run()));
+        HBox marginRow = new HBox(8);
+        marginRow.setAlignment(Pos.CENTER_LEFT);
+        String[] marginNames = {"Top", "Bottom", "Left", "Right"};
+        for (int i = 0; i < marginInputs.size(); i++) {
+            Label label = new Label(marginNames[i]);
+            label.setLabelFor(marginInputs.get(i));
+            marginRow.getChildren().addAll(label, marginInputs.get(i));
+        }
 
         CheckBox databaseName = new CheckBox("Report title in header");
         databaseName.setSelected(initial == null || initial.showDatabaseName());
@@ -104,7 +174,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         }
 
         ListView<FieldDefinition> fieldList = new ListView<>(printFields);
-        fieldList.setPrefHeight(230);
+        fieldList.setPrefHeight(185);
         fieldList.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(FieldDefinition field, boolean empty) {
@@ -180,20 +250,25 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(arrangement, 1, 0);
         grid.add(new Label("Orientation:"), 0, 1);
         grid.add(orientation, 1, 1);
-        grid.add(databaseName, 0, 2, 2, 1);
+        grid.add(new Label("Page margins:"), 0, 2);
+        grid.add(marginPreset, 1, 2);
+        grid.add(marginRow, 0, 3, 2, 1);
+        grid.add(marginHelp, 0, 4, 2, 1);
+        grid.add(marginError, 0, 5, 2, 1);
+        grid.add(databaseName, 0, 6, 2, 1);
         Label reportTitleLabel = new Label("Custom title:");
         reportTitleLabel.setLabelFor(reportTitle);
-        grid.add(reportTitleLabel, 0, 3);
-        grid.add(reportTitle, 1, 3);
-        grid.add(reportTitleHelp, 0, 4, 2, 1);
-        grid.add(printDate, 0, 5, 2, 1);
-        grid.add(pageNumbers, 0, 6, 2, 1);
-        grid.add(repeatHeadings, 0, 7, 2, 1);
-        grid.add(summaries, 0, 8, 2, 1);
-        grid.add(new Label("Fields to print:"), 0, 9, 2, 1);
-        grid.add(orderHelp, 0, 10, 2, 1);
-        grid.add(fieldList, 0, 11, 2, 1);
-        grid.add(orderButtons, 0, 12, 2, 1);
+        grid.add(reportTitleLabel, 0, 7);
+        grid.add(reportTitle, 1, 7);
+        grid.add(reportTitleHelp, 0, 8, 2, 1);
+        grid.add(printDate, 0, 9, 2, 1);
+        grid.add(pageNumbers, 0, 10, 2, 1);
+        grid.add(repeatHeadings, 0, 11, 2, 1);
+        grid.add(summaries, 0, 12, 2, 1);
+        grid.add(new Label("Fields to print:"), 0, 13, 2, 1);
+        grid.add(orderHelp, 0, 14, 2, 1);
+        grid.add(fieldList, 0, 15, 2, 1);
+        grid.add(orderButtons, 0, 16, 2, 1);
         GridPane.setHgrow(reportTitle, Priority.ALWAYS);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
         getDialogPane().setContent(grid);
@@ -217,6 +292,12 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 chosenWidths.put(fieldId, widthWeights.getOrDefault(fieldId, MIN_WIDTH_WEIGHT).doubleValue());
             }
 
+            PrintMargins margins;
+            try {
+                margins = readMargins(marginInputs);
+            } catch (IllegalArgumentException exception) {
+                return null;
+            }
             PrintArrangement selected = arrangement.getValue() == null
                     ? PrintArrangement.COLUMNS : arrangement.getValue();
             boolean landscape = "Landscape".equals(orientation.getValue());
@@ -225,13 +306,51 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
             database.setMeta("print_summaries", Boolean.toString(summaries.isSelected()));
             return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
                     pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
-                    chosen, chosenWidths, reportTitle.getText());
+                    chosen, chosenWidths, reportTitle.getText(), margins);
         });
         getDialogPane().sceneProperty().addListener((observable, oldScene, newScene) -> {
             if (newScene != null) {
                 UiUtil.applyStyles(newScene, settings);
             }
         });
+    }
+
+    private static TextField marginInput(String id, double points) {
+        TextField input = new TextField(inchesText(points));
+        input.setId(id);
+        input.setPrefColumnCount(4);
+        input.setMaxWidth(78);
+        input.setAccessibleText(id.replace("print-margin-", "") + " margin in inches");
+        return input;
+    }
+
+    private static String inchesText(double points) {
+        return BigDecimal.valueOf(points / PrintMargins.POINTS_PER_INCH)
+                .stripTrailingZeros().toPlainString();
+    }
+
+    static PrintMargins parseMargins(List<String> values) {
+        if (values.size() != 4) throw new IllegalArgumentException("Four margins are required.");
+        double[] inches = new double[4];
+        for (int i = 0; i < inches.length; i++) {
+            String text = values.get(i).strip();
+            if (!text.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)")) {
+                throw new IllegalArgumentException("Invalid margin.");
+            }
+            inches[i] = Double.parseDouble(text);
+        }
+        return PrintMargins.fromInches(inches[0], inches[1], inches[2], inches[3]);
+    }
+
+    private static PrintMargins readMargins(List<TextField> inputs) {
+        return parseMargins(inputs.stream().map(TextField::getText).toList());
+    }
+
+    static String presetFor(PrintMargins margins) {
+        if (PrintMargins.NARROW.equals(margins)) return "Narrow (0.5 in)";
+        if (PrintMargins.NORMAL.equals(margins)) return "Normal (1 in)";
+        if (PrintMargins.WIDE.equals(margins)) return "Wide (1.5 in)";
+        return "Custom";
     }
 
     static List<FieldDefinition> printFieldOrder(List<FieldDefinition> fields, PrintOptions initial) {
