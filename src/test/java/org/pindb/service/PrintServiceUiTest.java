@@ -609,6 +609,46 @@ class PrintServiceUiTest {
     }
 
     @Test
+    void longNarrowGlyphValuesAreMeasuredInsteadOfRejectedByCharacterCount() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition field = field(1, "Description", FieldType.TEXT, 0);
+            DatabaseInfo info = new DatabaseInfo(Path.of("measured-print.pindb"), "Measured report", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            // A long string of narrow glyphs fits, although the old seven-point
+            // character estimate predicted a height greater than a whole page.
+            String narrow = "i".repeat(3000);
+            RecordData fitting = new RecordData(1, now, now, null,
+                    new LinkedHashMap<>(Map.of(1L, narrow)));
+            RecordData oversized = new RecordData(2, now, now, null,
+                    new LinkedHashMap<>(Map.of(1L, "An explicit line\n".repeat(150))));
+            PrintGeometry geometry = PrintGeometry.resolve(612, 792, PrintMargins.NORMAL,
+                    new PrintMargins(12, 12, 12, 12));
+            for (PrintArrangement arrangement : PrintArrangement.values()) {
+                PrintOptions options = new PrintOptions(arrangement, false, true, false,
+                        true, true, false, List.of(1L));
+                var pages = PrintService.printablePages(info, List.of(field), List.of(fitting),
+                        options, geometry.contentArea());
+                assertEquals(1, pages.size());
+                PrintService.withPageLayout(pages.getFirst(), geometry.contentArea(), printable -> {
+                    BorderPane report = (BorderPane) printable;
+                    Label value = report.getCenter().lookupAll(".label").stream()
+                            .filter(node -> node instanceof Label label && narrow.equals(label.getText()))
+                            .map(Label.class::cast).findFirst().orElseThrow();
+                    assertTrue(value.getHeight() + 1 >= value.prefHeight(value.getWidth()),
+                            "Measured text must not be clipped.");
+                    assertTrue(report.getCenter().getBoundsInParent().getMaxY()
+                            <= report.getBottom().getBoundsInParent().getMinY() + 0.01);
+                    return null;
+                });
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> PrintService.printablePages(info, List.of(field), List.of(oversized),
+                                options, geometry.contentArea()));
+            }
+        });
+    }
+
+    @Test
     void printedTableEndsAtLastRowWithoutBorderInUnusedPageSpace() throws Exception {
         runOnFxThread(() -> {
             FieldDefinition code = field(1, "Code", FieldType.TEXT, 0);

@@ -72,8 +72,6 @@ public final class PrintService {
     private static final double HEADER_RESERVE = 38;
     private static final double FOOTER_RESERVE = 30;
     private static final double PAGE_PADDING = 12;
-    private static final double CELL_BASE_HEIGHT = 25;
-    private static final double TEXT_LINE_HEIGHT = 15;
     private static final double PAGE_RENDER_SCALE = 2.0;
     private static final double MIN_PRINT_COLUMN_WIDTH = 40.0;
 
@@ -451,37 +449,47 @@ public final class PrintService {
         if (columnWidths.stream().anyMatch(width -> width < 20)) {
             throw new IllegalArgumentException("The margins leave too little room for the selected columns. Reduce margins, select fewer fields, or use row layout.");
         }
+        // One neutral measurement scene per report body, matching the CSS
+        // environment used for the actual printable page.
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         boolean firstPage = true;
         while (index < records.size() || (records.isEmpty() && firstPage)) {
             GridPane grid = tableGrid(fields, columnWidths);
             int row = 0;
-            double used = 0;
+            double used = 1; // outer table border
             boolean headings = options.repeatHeadings() || firstPage;
             if (headings) {
-                addHeadings(grid, fields, row++);
-                used += estimateHeadingHeight(fields, columnWidths);
+                List<Label> labels = fields.stream().map(field -> tableCell(field.name(), true)).toList();
+                used += measuredRowHeight(labels, columnWidths, measurer);
+                addRow(grid, labels, row++);
+                if (used > bodyHeight) {
+                    throw new IllegalArgumentException("The headings cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
             }
             if (records.isEmpty()) {
-                grid.add(tableCell("No entries in this database.", false), 0, row, Math.max(1, fields.size()), 1);
+                Label empty = tableCell("No entries in this database.", false);
+                if (used + measurer.height(empty, area.width() - 8) > bodyHeight) {
+                    throw new IllegalArgumentException("The report cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
+                grid.add(empty, 0, row, Math.max(1, fields.size()), 1);
                 pages.add(grid);
                 break;
             }
             while (index < records.size()) {
                 RecordData record = records.get(index);
-                double rowHeight = estimateRecordRowHeight(fields, record, columnWidths);
+                List<Label> labels = fields.stream()
+                        .map(field -> tableCell(UiUtil.formatValue(field, record.value(field.id())), false))
+                        .toList();
+                double rowHeight = measuredRowHeight(labels, columnWidths, measurer);
                 if (row > (headings ? 1 : 0) && used + rowHeight > bodyHeight) {
                     break;
                 }
                 if (used + rowHeight > bodyHeight) {
                     throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
                 }
-                for (int col = 0; col < fields.size(); col++) {
-                    FieldDefinition field = fields.get(col);
-                    grid.add(tableCell(UiUtil.formatValue(field, record.value(field.id())), false), col, row);
-                }
-                row++;
-                used += Math.min(rowHeight, bodyHeight);
+                addRow(grid, labels, row++);
+                used += rowHeight;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -496,7 +504,8 @@ public final class PrintService {
     private static List<Node> rowBodies(List<FieldDefinition> fields, List<RecordData> records,
                                         PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
-        double valueWidth = Math.max(1, area.width() - 175);
+        double bodyWidth = area.width() - 8;
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         if (records.isEmpty()) {
             pages.add(new Label("No entries in this database."));
@@ -507,15 +516,17 @@ public final class PrintService {
             double used = 0;
             while (index < records.size()) {
                 RecordData record = records.get(index);
-                double recordHeight = estimateRecordBlockHeight(fields, record, valueWidth);
-                if (!body.getChildren().isEmpty() && used + recordHeight + 12 > bodyHeight) {
+                VBox block = recordBlock(fields, record);
+                double recordHeight = measurer.height(block, bodyWidth);
+                double spacing = body.getChildren().isEmpty() ? 0 : body.getSpacing();
+                if (!body.getChildren().isEmpty() && used + recordHeight + spacing > bodyHeight) {
                     break;
                 }
-                if (recordHeight + 12 > bodyHeight) {
+                if (recordHeight > bodyHeight) {
                     throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
                 }
-                body.getChildren().add(recordBlock(fields, record));
-                used += Math.min(recordHeight + 12, bodyHeight);
+                body.getChildren().add(block);
+                used += recordHeight + spacing;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -554,9 +565,9 @@ public final class PrintService {
         return grid;
     }
 
-    private static void addHeadings(GridPane grid, List<FieldDefinition> fields, int row) {
-        for (int col = 0; col < fields.size(); col++) {
-            grid.add(tableCell(fields.get(col).name(), true), col, row);
+    private static void addRow(GridPane grid, List<Label> labels, int row) {
+        for (int col = 0; col < labels.size(); col++) {
+            grid.add(labels.get(col), col, row);
         }
     }
 
@@ -584,6 +595,7 @@ public final class PrintService {
             return;
         }
         double lineWidth = Math.max(80, area.width() - 16);
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         int summaryPage = 1;
         while (index < entries.size()) {
@@ -592,24 +604,24 @@ public final class PrintService {
             title.setFont(Font.font(15));
             title.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
             summary.getChildren().add(title);
-            double used = 34;
+            double used = measurer.height(title, area.width() - 8);
             while (index < entries.size()) {
                 Map.Entry<FieldDefinition, String> entry = entries.get(index);
                 String text = entry.getKey().name() + " — "
                         + entry.getKey().summaryType().displayName() + ": " + entry.getValue();
-                double lineHeight = estimateTextHeight(text, lineWidth) + 6;
+                Label line = new Label(text);
+                line.setWrapText(true);
+                line.setMaxWidth(lineWidth);
+                line.setStyle("-fx-text-fill: black;");
+                double lineHeight = measurer.height(line, lineWidth) + summary.getSpacing();
                 if (summary.getChildren().size() > 1 && used + lineHeight > bodyHeight) {
                     break;
                 }
                 if (used + lineHeight > bodyHeight) {
                     throw new IllegalArgumentException("A summary cannot fit inside the printable area. Reduce margins or choose larger paper.");
                 }
-                Label line = new Label(text);
-                line.setWrapText(true);
-                line.setMaxWidth(lineWidth);
-                line.setStyle("-fx-text-fill: black;");
                 summary.getChildren().add(line);
-                used += Math.min(lineHeight, bodyHeight);
+                used += lineHeight;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -741,50 +753,32 @@ public final class PrintService {
         return available;
     }
 
-    private static double estimateHeadingHeight(List<FieldDefinition> fields, List<Double> widths) {
-        double tallest = CELL_BASE_HEIGHT;
-        for (int i = 0; i < fields.size(); i++) {
-            double width = i < widths.size() ? widths.get(i) : widths.getLast();
-            tallest = Math.max(tallest, estimateTextHeight(fields.get(i).name(), width));
+    private static double measuredRowHeight(List<Label> labels, List<Double> widths,
+                                            LayoutMeasurer measurer) {
+        double height = 0;
+        for (int i = 0; i < labels.size(); i++) {
+            height = Math.max(height, measurer.height(labels.get(i), widths.get(i)));
         }
-        return tallest;
+        return height;
     }
 
-    private static double estimateRecordRowHeight(List<FieldDefinition> fields, RecordData record,
-                                                  List<Double> widths) {
-        double tallest = CELL_BASE_HEIGHT;
-        for (int i = 0; i < fields.size(); i++) {
-            FieldDefinition field = fields.get(i);
-            double width = i < widths.size() ? widths.get(i) : widths.getLast();
-            tallest = Math.max(tallest,
-                    estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width));
-        }
-        return tallest;
-    }
+    /** Measure the actual styled control at its final width, including wrapping,
+     * padding, borders and minimum height, rather than estimating by characters. */
+    private static final class LayoutMeasurer {
+        private final Group host = new Group();
+        // Retain the scene so applyCss uses the same neutral default stylesheet
+        // as withPageLayout; never measure in the themed settings window.
+        private final Scene scene = new Scene(host);
 
-    private static double estimateRecordBlockHeight(List<FieldDefinition> fields, RecordData record, double width) {
-        double fieldsHeight = fields.stream().mapToDouble(field -> Math.max(
-                estimateTextHeight(field.name(), 150),
-                estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width))).sum();
-        return 28 + fieldsHeight;
-    }
-
-    private static double estimateTextHeight(String text, double width) {
-        String safe = text == null ? "" : text;
-        int charactersPerLine = Math.max(1, (int) ((width - 12) / 7.0));
-        int lines = 0;
-        for (String explicitLine : safe.split("\\R", -1)) {
-            lines += Math.max(1, (explicitLine.length() + charactersPerLine - 1) / charactersPerLine);
+        private double height(Region control, double width) {
+            host.getChildren().add(control);
+            try {
+                control.applyCss();
+                return Math.ceil(Math.max(control.minHeight(width), control.prefHeight(width)));
+            } finally {
+                host.getChildren().clear();
+            }
         }
-        // A narrow margin-adjusted column may wrap much sooner than the
-        // character estimate for wide glyphs. Use actual text bounds as a
-        // conservative additional estimate, including cell padding.
-        javafx.scene.text.Text measured = new javafx.scene.text.Text(safe);
-        Font defaultFont = Font.getDefault();
-        measured.setFont(Font.font(defaultFont.getFamily(), javafx.scene.text.FontWeight.BOLD, defaultFont.getSize()));
-        measured.setWrappingWidth(Math.max(1, width - 12));
-        return Math.max(Math.max(CELL_BASE_HEIGHT, 10 + lines * TEXT_LINE_HEIGHT),
-                Math.ceil(measured.getLayoutBounds().getHeight()) + 10);
     }
 
     private static HBox reportHeader(String reportTitle, String printDate) {
