@@ -67,6 +67,8 @@ public final class HelpDialog extends Dialog<Void> {
 
                         Choose **Page margins**: Narrow (0.5 in), Normal (1 in, default), Wide (1.5 in), or edit each side in inches. Printer minimums may increase individual margins. PinDB adjusts report widths and pagination to the available space, and the full-sheet preview shows the effective margins.
 
+                        Choose **Group by** to organize visible records by field value, or **None** for an ungrouped report. Groups follow the current record order, and blank values are shown as **(No value)**. Enable **Include group subtotals / summaries** to use the selected printed fields' summary settings within each group. Overall report summaries are controlled separately. Large groups continue onto subsequent pages with repeated group headings. The grouping field may be excluded from the printed columns.
+
                         After printer/page setup, PinDB previews the generated report pages without changing their printable positioning. Move between pages to review the layout, choose **Back to Settings** to make changes, or choose **Print** to continue.
 
                         Use **File → Export Visible Entries to CSV** to open database information in LibreOffice Calc or other spreadsheet software.
