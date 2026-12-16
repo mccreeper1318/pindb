@@ -418,9 +418,15 @@ public final class PrintService {
         String reportTitle = options.effectiveReportTitle(info.name());
         String printDate = options.showPrintDate() ? "Printed " + PRINT_DATE.format(LocalDateTime.now()) : "";
         double bodyHeight = availableBodyHeight(options, area, headerReserve(reportTitle, printDate, area));
-        List<Node> bodies = options.arrangement() == PrintArrangement.COLUMNS
-                ? columnBodies(fields, records, options, area, bodyHeight)
-                : rowBodies(fields, records, options, area, bodyHeight);
+        FieldDefinition groupingField = options.groupFieldId() == null ? null : allFields.stream()
+                .filter(field -> field.id() == options.groupFieldId() && field.type() != FieldType.DOCUMENT)
+                .findFirst().orElse(null);
+        if (options.groupFieldId() != null && groupingField == null) {
+            throw new IllegalArgumentException("The selected report grouping field is no longer available. Select another field or choose None.");
+        }
+        List<Node> bodies = groupingField != null && !records.isEmpty()
+                ? groupedBodies(groupingField, fields, records, options, area, bodyHeight)
+                : recordBodies(fields, records, options, area, bodyHeight);
         if (options.includeSummaries()) {
             appendSummaryBody(bodies, fields, records, area, bodyHeight);
         }
@@ -440,6 +446,183 @@ public final class PrintService {
         Map<Long, FieldDefinition> byId = new LinkedHashMap<>();
         all.forEach(field -> byId.put(field.id(), field));
         return selectedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
+    private static List<Node> recordBodies(List<FieldDefinition> fields, List<RecordData> records,
+                                          PrintOptions options, PrintArea area, double bodyHeight) {
+        return options.arrangement() == PrintArrangement.COLUMNS
+                ? columnBodies(fields, records, options, area, bodyHeight)
+                : rowBodies(fields, records, options, area, bodyHeight);
+    }
+
+    // Blank values share a dedicated key, distinct from a real value "No value".
+    // Group order follows the supplied (filtered and sorted) record order, as
+    // does the order of records within each group. Numeric values that differ
+    // only in decimal precision represent the same group.
+    record ReportGroup(String value, List<RecordData> records) {
+        ReportGroup {
+            records = List.copyOf(records);
+        }
+    }
+
+    static List<ReportGroup> groupRecords(FieldDefinition field, List<RecordData> records) {
+        Map<String, List<RecordData>> groups = new LinkedHashMap<>();
+        for (RecordData record : records) {
+            String value = record.value(field.id());
+            String key = value == null || value.isBlank() ? null : value;
+            if (key != null && field.type().isNumeric()) {
+                try {
+                    key = new BigDecimal(key).stripTrailingZeros().toPlainString();
+                } catch (NumberFormatException ignored) {
+                    // Retain unparseable legacy values without losing records.
+                }
+            }
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(record);
+        }
+        return groups.entrySet().stream()
+                .map(entry -> new ReportGroup(entry.getKey(), entry.getValue())).toList();
+    }
+
+    private static String groupTitle(FieldDefinition field, ReportGroup group) {
+        return field.name() + ": " + (group.value() == null ? "(No value)" : UiUtil.formatValue(field, group.value()));
+    }
+
+    private static Label groupHeading(String title, boolean continued) {
+        Label heading = new Label(title + (continued ? " (continued)" : ""));
+        heading.setWrapText(true);
+        heading.setMaxWidth(Double.MAX_VALUE);
+        heading.setMinHeight(Region.USE_PREF_SIZE);
+        heading.setPadding(new Insets(5, 6, 5, 6));
+        heading.setStyle("-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: black;"
+                + "-fx-background-color: #dce5ed;");
+        return heading;
+    }
+
+    private static final double GROUP_SECTION_SPACING = 6;
+    private static final double GROUP_PAGE_SPACING = 12;
+
+    /**
+     * Paginate each group's records using the existing measured print layouts.
+     * Pack complete small groups together; start a new page for groups that
+     * require multiple sections. Never place a heading without its records
+     * (or its explicitly labelled continuation summaries).
+     */
+    private static List<Node> groupedBodies(FieldDefinition groupingField, List<FieldDefinition> fields,
+                                           List<RecordData> records, PrintOptions options,
+                                           PrintArea area, double bodyHeight) {
+        List<Node> pages = new ArrayList<>();
+        LayoutMeasurer measurer = new LayoutMeasurer();
+        double width = area.width() - 8;
+        VBox current = new VBox(GROUP_PAGE_SPACING);
+        double used = 0;
+        for (ReportGroup group : groupRecords(groupingField, records)) {
+            String title = groupTitle(groupingField, group);
+            double headingReserve = Math.max(measurer.height(groupHeading(title, false), width),
+                    measurer.height(groupHeading(title, true), width)) + GROUP_SECTION_SPACING;
+            double recordHeight = bodyHeight - headingReserve;
+            if (recordHeight < 24) {
+                throw new IllegalArgumentException("A group heading leaves too little room for entries. Reduce margins or choose larger paper.");
+            }
+            List<Node> groupPages = recordBodies(fields, group.records(), options, area, recordHeight);
+            List<VBox> sections = new ArrayList<>();
+            for (int i = 0; i < groupPages.size(); i++) {
+                VBox section = new VBox(GROUP_SECTION_SPACING,
+                        groupHeading(title, i > 0), groupPages.get(i));
+                sections.add(section);
+            }
+
+            // Summary values are calculated from the entire group, never
+            // merely the records that happen to appear on its last page.
+            if (options.includeGroupSummaries()) {
+                appendGroupSummaries(sections, title, summaries(fields, group.records()),
+                        measurer, width, bodyHeight);
+            }
+            // A multi-page group always begins on a fresh page, keeping its
+            // sections consecutive. Smaller complete groups can share pages.
+            if (sections.size() > 1 && !current.getChildren().isEmpty()) {
+                pages.add(current);
+                current = new VBox(GROUP_PAGE_SPACING);
+                used = 0;
+            }
+            for (int i = 0; i < sections.size(); i++) {
+                VBox section = sections.get(i);
+                double height = measurer.height(section, width);
+                if (height > bodyHeight) {
+                    throw new IllegalArgumentException("A grouped report section cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
+                double gap = current.getChildren().isEmpty() ? 0 : GROUP_PAGE_SPACING;
+                if (i > 0 || used + gap + height > bodyHeight) {
+                    if (!current.getChildren().isEmpty()) {
+                        pages.add(current);
+                    }
+                    current = new VBox(GROUP_PAGE_SPACING);
+                    used = 0;
+                    gap = 0;
+                }
+                current.getChildren().add(section);
+                used += gap + height;
+            }
+        }
+        if (!current.getChildren().isEmpty()) {
+            pages.add(current);
+        }
+        return pages;
+    }
+
+    private static Label groupSummaryHeading(boolean continued) {
+        Label heading = new Label(continued ? "Group subtotals / summaries (continued)" : "Group subtotals / summaries");
+        heading.setWrapText(true);
+        heading.setMaxWidth(Double.MAX_VALUE);
+        heading.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
+        return heading;
+    }
+
+    private static Label summaryLine(Map.Entry<FieldDefinition, String> entry, double width) {
+        Label line = new Label(entry.getKey().name() + " — "
+                + entry.getKey().summaryType().displayName() + ": " + entry.getValue());
+        line.setWrapText(true);
+        line.setMaxWidth(width);
+        line.setStyle("-fx-text-fill: black;");
+        return line;
+    }
+
+    private static void appendGroupSummaries(List<VBox> sections, String title,
+                                             Map<FieldDefinition, String> values,
+                                             LayoutMeasurer measurer, double width, double bodyHeight) {
+        if (values.isEmpty()) {
+            return;
+        }
+        VBox section = sections.getLast();
+        Label heading = groupSummaryHeading(false);
+        double headingHeight = measurer.height(heading, width);
+        double used = measurer.height(section, width);
+        boolean hasSummary = false;
+        for (Map.Entry<FieldDefinition, String> entry : values.entrySet()) {
+            Label line = summaryLine(entry, width);
+            double lineHeight = measurer.height(line, width);
+            double needed = GROUP_SECTION_SPACING + lineHeight;
+            if (!hasSummary) {
+                needed += GROUP_SECTION_SPACING + headingHeight;
+            }
+            if (used + needed > bodyHeight) {
+                section = new VBox(GROUP_SECTION_SPACING, groupHeading(title, true));
+                heading = groupSummaryHeading(hasSummary);
+                headingHeight = measurer.height(heading, width);
+                used = measurer.height(section, width);
+                needed = 2 * GROUP_SECTION_SPACING + headingHeight + lineHeight;
+                hasSummary = false;
+                if (used + needed > bodyHeight) {
+                    throw new IllegalArgumentException("A group summary cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
+                sections.add(section);
+            }
+            if (!hasSummary) {
+                section.getChildren().add(heading);
+                hasSummary = true;
+            }
+            section.getChildren().add(line);
+            used += needed;
+        }
     }
 
     private static List<Node> columnBodies(List<FieldDefinition> fields, List<RecordData> records,
