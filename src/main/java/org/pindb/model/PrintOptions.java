@@ -14,12 +14,15 @@ public record PrintOptions(
         List<Long> fieldIds,
         Map<Long, Double> columnWidthWeights,
         String reportTitle,
-        PrintMargins margins
+        PrintMargins margins,
+        Long groupFieldId,
+        boolean includeGroupSummaries
 ) {
     public static final int MAX_REPORT_TITLE_LENGTH = 160;
 
     public PrintOptions {
         margins = margins == null ? PrintMargins.NORMAL : margins;
+        includeGroupSummaries = groupFieldId != null && includeGroupSummaries;
         reportTitle = reportTitle == null ? "" : reportTitle.strip();
         if (reportTitle.length() > MAX_REPORT_TITLE_LENGTH) {
             throw new IllegalArgumentException("Report title must be at most " + MAX_REPORT_TITLE_LENGTH + " characters.");
@@ -79,6 +82,25 @@ public record PrintOptions(
     ) {
         this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
                 repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, reportTitle, PrintMargins.NORMAL);
+    }
+
+    // Existing callers remain ungrouped unless they explicitly opt in.
+    public PrintOptions(
+            PrintArrangement arrangement,
+            boolean landscape,
+            boolean showDatabaseName,
+            boolean showPrintDate,
+            boolean showPageNumbers,
+            boolean repeatHeadings,
+            boolean includeSummaries,
+            List<Long> fieldIds,
+            Map<Long, Double> columnWidthWeights,
+            String reportTitle,
+            PrintMargins margins
+    ) {
+        this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
+                repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, reportTitle,
+                margins, null, false);
     }
 
     /** Resolves the displayed title without changing the database name. */
