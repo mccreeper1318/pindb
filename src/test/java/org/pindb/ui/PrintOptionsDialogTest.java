@@ -87,6 +87,19 @@ class PrintOptionsDialogTest {
         }
     }
 
+    @Test
+    void groupingChoicesExcludeDocumentsAndUngroupedOptionsDisableGroupSummaries() {
+        FieldDefinition category = field(1, "Category", 0);
+        FieldDefinition document = field(2, "Receipt", 1);
+        document.setType(FieldType.DOCUMENT);
+        var choices = PrintOptionsDialog.groupChoices(List.of(category, document));
+        assertEquals(List.of("None", "Category"), choices.stream().map(Object::toString).toList());
+        var options = new PrintOptions(PrintArrangement.COLUMNS, false, true, true, true, true,
+                false, List.of(1L), java.util.Map.of(), "", PrintMargins.NORMAL, null, true);
+        org.junit.jupiter.api.Assertions.assertFalse(options.includeGroupSummaries());
+        org.junit.jupiter.api.Assertions.assertNull(options.groupFieldId());
+    }
+
     private static FieldDefinition field(long id, String name, int position) {
         return new FieldDefinition(id, name, FieldType.TEXT, position,
                 false, "", "", "", false, null, List.of(), SummaryType.NONE);
