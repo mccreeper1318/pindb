@@ -603,8 +603,8 @@ public final class PrintService {
             Label title = new Label(summaryPage == 1 ? "Field Summaries" : "Field Summaries (continued)");
             title.setFont(Font.font(15));
             title.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
-            summary.getChildren().add(title);
             double used = measurer.height(title, area.width() - 8);
+            summary.getChildren().add(title);
             while (index < entries.size()) {
                 Map.Entry<FieldDefinition, String> entry = entries.get(index);
                 String text = entry.getKey().name() + " — "
@@ -771,6 +771,9 @@ public final class PrintService {
         private final Scene scene = new Scene(host);
 
         private double height(Region control, double width) {
+            if (control.getParent() != null || control.getScene() != null) {
+                throw new IllegalStateException("Print measurement requires a detached control.");
+            }
             host.getChildren().add(control);
             try {
                 control.applyCss();

@@ -617,14 +617,15 @@ class PrintServiceUiTest {
             LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
             // A long string of narrow glyphs fits, although the old seven-point
             // character estimate predicted a height greater than a whole page.
-            String narrow = "i".repeat(3000);
-            RecordData fitting = new RecordData(1, now, now, null,
-                    new LinkedHashMap<>(Map.of(1L, narrow)));
             RecordData oversized = new RecordData(2, now, now, null,
                     new LinkedHashMap<>(Map.of(1L, "An explicit line\n".repeat(150))));
             PrintGeometry geometry = PrintGeometry.resolve(612, 792, PrintMargins.NORMAL,
                     new PrintMargins(12, 12, 12, 12));
             for (PrintArrangement arrangement : PrintArrangement.values()) {
+                // Row layout reserves a separate field-name column.
+                String narrow = "i".repeat(arrangement == PrintArrangement.COLUMNS ? 3000 : 2400);
+                RecordData fitting = new RecordData(1, now, now, null,
+                        new LinkedHashMap<>(Map.of(1L, narrow)));
                 PrintOptions options = new PrintOptions(arrangement, false, true, false,
                         true, true, false, List.of(1L));
                 var pages = PrintService.printablePages(info, List.of(field), List.of(fitting),
