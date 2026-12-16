@@ -5,6 +5,7 @@ import org.pindb.model.FieldDefinition;
 import org.pindb.model.FieldType;
 import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
+import org.pindb.model.PrintMargins;
 import org.pindb.model.SummaryType;
 
 import java.util.List;
@@ -69,6 +70,21 @@ class PrintOptionsDialogTest {
                 () -> new PrintOptions(PrintArrangement.COLUMNS, false, true, true, true, true,
                         false, List.of(1L), java.util.Map.of(),
                         "A".repeat(PrintOptions.MAX_REPORT_TITLE_LENGTH + 1)));
+    }
+
+    @Test
+    void marginParsingValidatesInchesAndDefaultsOldOptions() {
+        PrintOptions legacy = new PrintOptions(PrintArrangement.COLUMNS, false, true, true,
+                true, true, false, List.of(1L));
+        assertEquals(PrintMargins.NORMAL, legacy.margins());
+        assertEquals(PrintMargins.fromInches(0.5, 1.25, 0, 1.5),
+                PrintOptionsDialog.parseMargins(List.of(".5", "1.25", "0", "1.5")));
+        assertEquals("Normal (1 in)", PrintOptionsDialog.presetFor(PrintMargins.NORMAL));
+        assertEquals("Custom", PrintOptionsDialog.presetFor(PrintMargins.fromInches(0.5, 1, 1, 1)));
+        for (String invalid : List.of("", "-1", "NaN", "Infinity", "abc", "1e3")) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> PrintOptionsDialog.parseMargins(List.of(invalid, "1", "1", "1")));
+        }
     }
 
     private static FieldDefinition field(long id, String name, int position) {

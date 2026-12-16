@@ -18,6 +18,8 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.image.WritableImage;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.paint.Color;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -36,6 +38,7 @@ import org.pindb.model.FieldDefinition;
 import org.pindb.model.FieldType;
 import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
+import org.pindb.model.PrintMargins;
 import org.pindb.model.RecordData;
 import org.pindb.model.SummaryType;
 import org.pindb.ui.PrintPreviewDialog;
@@ -69,8 +72,6 @@ public final class PrintService {
     private static final double HEADER_RESERVE = 38;
     private static final double FOOTER_RESERVE = 30;
     private static final double PAGE_PADDING = 12;
-    private static final double CELL_BASE_HEIGHT = 25;
-    private static final double TEXT_LINE_HEIGHT = 15;
     private static final double PAGE_RENDER_SCALE = 2.0;
     private static final double MIN_PRINT_COLUMN_WIDTH = 40.0;
 
@@ -93,18 +94,33 @@ public final class PrintService {
             return PrintResult.CANCELLED;
         }
 
-        Printer printer = job.getPrinter();
-        PageLayout selectedLayout = job.getJobSettings().getPageLayout();
-        PageOrientation orientation = options.landscape() ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT;
-        PageLayout pageLayout = printer.createPageLayout(
-                selectedLayout.getPaper(), orientation, Printer.MarginType.DEFAULT);
-        job.getJobSettings().setPageLayout(pageLayout);
-
-        PrintArea area = new PrintArea(pageLayout.getPrintableWidth(), pageLayout.getPrintableHeight());
-        List<Node> pages = printablePages(info, allFields, records, options, area);
         boolean completed = false;
         try {
-            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, area).showAndWait();
+            Printer printer = job.getPrinter();
+            PageLayout selectedLayout = job.getJobSettings().getPageLayout();
+            PageOrientation orientation = options.landscape() ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT;
+            PageLayout hardware = printer.createPageLayout(selectedLayout.getPaper(), orientation,
+                    Printer.MarginType.HARDWARE_MINIMUM);
+            double paperWidth = hardware.getPrintableWidth() + hardware.getLeftMargin() + hardware.getRightMargin();
+            double paperHeight = hardware.getPrintableHeight() + hardware.getTopMargin() + hardware.getBottomMargin();
+            PrintGeometry requested = PrintGeometry.resolve(paperWidth, paperHeight, options.margins(), layoutMargins(hardware));
+            PrintMargins margins = requested.margins();
+            PageLayout pageLayout = printer.createPageLayout(hardware.getPaper(), orientation,
+                    margins.left(), margins.right(), margins.top(), margins.bottom());
+            job.getJobSettings().setPageLayout(pageLayout);
+            // Use the layout actually accepted by the job. Never silently shrink the requested margins.
+            PageLayout acceptedLayout = job.getJobSettings().getPageLayout();
+            PrintMargins accepted = layoutMargins(acceptedLayout);
+            if (acceptedLayout.getPageOrientation() != orientation
+                    || Math.abs(acceptedLayout.getPrintableWidth() + accepted.left() + accepted.right() - paperWidth) > 0.01
+                    || Math.abs(acceptedLayout.getPrintableHeight() + accepted.top() + accepted.bottom() - paperHeight) > 0.01
+                    || !PrintGeometry.covers(accepted, margins)) {
+                throw new IllegalArgumentException("The printer could not apply these margins. Choose larger margins or a different printer.");
+            }
+            PrintGeometry geometry = new PrintGeometry(paperWidth, paperHeight, accepted);
+            PrintArea area = geometry.contentArea();
+            List<Node> pages = printablePages(info, allFields, records, options, area);
+            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, geometry, options.margins()).showAndWait();
             if (preview == PrintPreviewDialog.Result.BACK_TO_SETTINGS) {
                 return PrintResult.BACK_TO_SETTINGS;
             }
@@ -113,17 +129,25 @@ public final class PrintService {
             }
 
             for (Node printablePage : pages) {
-                if (!withPageLayout(printablePage, area, page -> job.printPage(pageLayout, page))) {
+                if (!withPageLayout(printablePage, area, page -> job.printPage(acceptedLayout, page))) {
                     return PrintResult.CANCELLED;
                 }
             }
             completed = job.endJob();
             return completed ? PrintResult.PRINTED : PrintResult.CANCELLED;
+        } catch (IllegalArgumentException exception) {
+            UiUtil.warning(owner, "Adjust Print Settings", exception.getMessage());
+            return PrintResult.BACK_TO_SETTINGS;
         } finally {
             if (!completed) {
                 job.cancelJob();
             }
         }
+    }
+
+    private static PrintMargins layoutMargins(PageLayout layout) {
+        return new PrintMargins(layout.getTopMargin(), layout.getBottomMargin(),
+                layout.getLeftMargin(), layout.getRightMargin());
     }
 
     private static PrintResult printWithDesktopFallback(Window owner, DatabaseInfo info,
@@ -150,16 +174,31 @@ public final class PrintService {
             if (awtJob.getPrintService() == null) {
                 awtJob.setPrintService(services[0]);
             }
-            if (!awtJob.printDialog()) {
+            javax.print.attribute.HashPrintRequestAttributeSet attributes =
+                    new javax.print.attribute.HashPrintRequestAttributeSet();
+            if (!awtJob.printDialog(attributes)) {
                 return PrintResult.CANCELLED;
             }
 
-            PageFormat pageFormat = awtJob.defaultPage();
-            pageFormat.setOrientation(options.landscape() ? PageFormat.LANDSCAPE : PageFormat.PORTRAIT);
-            pageFormat = awtJob.validatePage(pageFormat);
-            PrintArea area = new PrintArea(pageFormat.getImageableWidth(), pageFormat.getImageableHeight());
+            PageFormat selected = awtJob.getPageFormat(attributes);
+            PageFormat pageFormat = awtJob.validatePage(PrintGeometry.fullSheetRequest(selected, options.landscape()));
+            PrintGeometry geometry = PrintGeometry.resolve(pageFormat.getWidth(), pageFormat.getHeight(),
+                    options.margins(), PrintGeometry.imageableMargins(pageFormat));
+            attributes.add(options.landscape()
+                    ? javax.print.attribute.standard.OrientationRequested.LANDSCAPE
+                    : javax.print.attribute.standard.OrientationRequested.PORTRAIT);
+            // Preserve the user's selected copies and other print attributes, but use
+            // the validated physical paper rectangle rather than dialog default margins.
+            java.awt.print.Paper validatedPaper = pageFormat.getPaper();
+            attributes.add(new javax.print.attribute.standard.MediaPrintableArea(
+                    (float) (validatedPaper.getImageableX() / 72),
+                    (float) (validatedPaper.getImageableY() / 72),
+                    (float) (validatedPaper.getImageableWidth() / 72),
+                    (float) (validatedPaper.getImageableHeight() / 72),
+                    javax.print.attribute.standard.MediaPrintableArea.INCH));
+            PrintArea area = geometry.contentArea();
             List<Node> pages = printablePages(info, allFields, records, options, area);
-            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, area).showAndWait();
+            PrintPreviewDialog.Result preview = previewDialog(owner, info.name(), pages, geometry, options.margins()).showAndWait();
             if (preview == PrintPreviewDialog.Result.BACK_TO_SETTINGS) {
                 return PrintResult.BACK_TO_SETTINGS;
             }
@@ -195,16 +234,11 @@ public final class PrintService {
                 if (pageIndex < 0 || pageIndex >= renderedPages.size()) {
                     return Printable.NO_SUCH_PAGE;
                 }
-                BufferedImage image = renderedPages.render(pageIndex);
-                Graphics2D graphics2D = (Graphics2D) graphics.create();
-                try {
-                    graphics2D.translate(finalPageFormat.getImageableX(), finalPageFormat.getImageableY());
-                    graphics2D.drawImage(image, java.awt.geom.AffineTransform.getScaleInstance(
-                            finalPageFormat.getImageableWidth() / image.getWidth(),
-                            finalPageFormat.getImageableHeight() / image.getHeight()), null);
-                } finally {
-                    graphics2D.dispose();
+                if (!geometry.fits(format)) {
+                    throw new PrinterException("The printer changed the paper size or printable bounds after preview.");
                 }
+                BufferedImage image = renderedPages.render(pageIndex);
+                drawFallbackPage((Graphics2D) graphics, image, geometry);
                 int completedPages = pageIndex + 1;
                 Platform.runLater(() -> {
                     status.setText("Printing page " + completedPages + " of " + renderedPages.size() + "…");
@@ -216,7 +250,7 @@ public final class PrintService {
             Task<Void> printTask = new Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    awtJob.print();
+                    awtJob.print(attributes);
                     return null;
                 }
             };
@@ -248,6 +282,9 @@ public final class PrintService {
                 return PrintResult.CANCELLED;
             }
             return completed.get() && !cancelled.get() ? PrintResult.PRINTED : PrintResult.CANCELLED;
+        } catch (IllegalArgumentException exception) {
+            UiUtil.warning(owner, "Adjust Print Settings", exception.getMessage());
+            return PrintResult.BACK_TO_SETTINGS;
         } catch (PrinterException | RuntimeException exception) {
             UiUtil.error(owner, "Printing Failed",
                     "The system printer was detected, but PinDB could not submit the print job.", exception);
@@ -291,6 +328,36 @@ public final class PrintService {
                 area.width(), area.height(), source::render);
     }
 
+    static PrintPreviewDialog previewDialog(Window owner, String databaseName, List<Node> pages,
+                                            PrintGeometry geometry, PrintMargins requested) {
+        OnDemandPageSource<Node, WritableImage> source = new OnDemandPageSource<>(
+                pages, page -> snapshotSheet(page, geometry));
+        PrintMargins applied = geometry.margins();
+        String details = String.format(Locale.ROOT,
+                "Page margins (inches): top %.2f, bottom %.2f, left %.2f, right %.2f.",
+                applied.top() / 72, applied.bottom() / 72, applied.left() / 72, applied.right() / 72);
+        if (!applied.equals(requested)) {
+            details += " Adjusted to the selected printer's supported margins.";
+        }
+        return new PrintPreviewDialog(owner, databaseName, source.size(),
+                geometry.paperWidth(), geometry.paperHeight(), source::render, details);
+    }
+
+    /** Full physical sheet preview; the native/fallback print content is rendered at the same offset. */
+    static WritableImage snapshotSheet(Node page, PrintGeometry geometry) {
+        WritableImage content = snapshotPage(page, geometry.contentArea());
+        Canvas sheet = new Canvas(geometry.paperWidth() * PAGE_RENDER_SCALE,
+                geometry.paperHeight() * PAGE_RENDER_SCALE);
+        var graphics = sheet.getGraphicsContext2D();
+        graphics.setFill(Color.WHITE);
+        graphics.fillRect(0, 0, sheet.getWidth(), sheet.getHeight());
+        graphics.drawImage(content, geometry.margins().left() * PAGE_RENDER_SCALE,
+                geometry.margins().top() * PAGE_RENDER_SCALE,
+                geometry.contentArea().width() * PAGE_RENDER_SCALE,
+                geometry.contentArea().height() * PAGE_RENDER_SCALE);
+        return sheet.snapshot(null, null);
+    }
+
     // The printable node is laid out in a neutral, offscreen scene, not in the
     // preview window (whose theme, padding and alignment are presentation only).
     // Keep the scene attached for the actual native print/snapshot operation.
@@ -326,6 +393,19 @@ public final class PrintService {
                     area.width() * PAGE_RENDER_SCALE, area.height() * PAGE_RENDER_SCALE));
             return printable.snapshot(parameters, null);
         });
+    }
+
+    static void drawFallbackPage(Graphics2D graphics, BufferedImage image, PrintGeometry geometry) {
+        Graphics2D copy = (Graphics2D) graphics.create();
+        try {
+            // Coordinates are relative to the oriented physical sheet, not its imageable origin.
+            copy.translate(geometry.margins().left(), geometry.margins().top());
+            copy.drawImage(image, java.awt.geom.AffineTransform.getScaleInstance(
+                    geometry.contentArea().width() / image.getWidth(),
+                    geometry.contentArea().height() / image.getHeight()), null);
+        } finally {
+            copy.dispose();
+        }
     }
 
     static BufferedImage renderFallbackPage(Node page, PrintArea area) {
@@ -366,34 +446,50 @@ public final class PrintService {
                                            PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
         List<Double> columnWidths = printableColumnWidths(area, fields, options.columnWidthWeights());
+        if (columnWidths.stream().anyMatch(width -> width < 20)) {
+            throw new IllegalArgumentException("The margins leave too little room for the selected columns. Reduce margins, select fewer fields, or use row layout.");
+        }
+        // One neutral measurement scene per report body, matching the CSS
+        // environment used for the actual printable page.
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         boolean firstPage = true;
         while (index < records.size() || (records.isEmpty() && firstPage)) {
             GridPane grid = tableGrid(fields, columnWidths);
             int row = 0;
-            double used = 0;
+            double used = 1; // outer table border
             boolean headings = options.repeatHeadings() || firstPage;
             if (headings) {
-                addHeadings(grid, fields, row++);
-                used += estimateHeadingHeight(fields, columnWidths);
+                List<Label> labels = fields.stream().map(field -> tableCell(field.name(), true)).toList();
+                used += measuredRowHeight(labels, columnWidths, measurer);
+                addRow(grid, labels, row++);
+                if (used > bodyHeight) {
+                    throw new IllegalArgumentException("The headings cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
             }
             if (records.isEmpty()) {
-                grid.add(tableCell("No entries in this database.", false), 0, row, Math.max(1, fields.size()), 1);
+                Label empty = tableCell("No entries in this database.", false);
+                if (used + measurer.height(empty, area.width() - 8) > bodyHeight) {
+                    throw new IllegalArgumentException("The report cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
+                grid.add(empty, 0, row, Math.max(1, fields.size()), 1);
                 pages.add(grid);
                 break;
             }
             while (index < records.size()) {
                 RecordData record = records.get(index);
-                double rowHeight = estimateRecordRowHeight(fields, record, columnWidths);
+                List<Label> labels = fields.stream()
+                        .map(field -> tableCell(UiUtil.formatValue(field, record.value(field.id())), false))
+                        .toList();
+                double rowHeight = measuredRowHeight(labels, columnWidths, measurer);
                 if (row > (headings ? 1 : 0) && used + rowHeight > bodyHeight) {
                     break;
                 }
-                for (int col = 0; col < fields.size(); col++) {
-                    FieldDefinition field = fields.get(col);
-                    grid.add(tableCell(UiUtil.formatValue(field, record.value(field.id())), false), col, row);
+                if (used + rowHeight > bodyHeight) {
+                    throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
                 }
-                row++;
-                used += Math.min(rowHeight, bodyHeight);
+                addRow(grid, labels, row++);
+                used += rowHeight;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -408,7 +504,8 @@ public final class PrintService {
     private static List<Node> rowBodies(List<FieldDefinition> fields, List<RecordData> records,
                                         PrintOptions options, PrintArea area, double bodyHeight) {
         List<Node> pages = new ArrayList<>();
-        double valueWidth = Math.max(160, area.width() - 175);
+        double bodyWidth = area.width() - 8;
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         if (records.isEmpty()) {
             pages.add(new Label("No entries in this database."));
@@ -419,12 +516,17 @@ public final class PrintService {
             double used = 0;
             while (index < records.size()) {
                 RecordData record = records.get(index);
-                double recordHeight = estimateRecordBlockHeight(fields, record, valueWidth);
-                if (!body.getChildren().isEmpty() && used + recordHeight + 12 > bodyHeight) {
+                VBox block = recordBlock(fields, record);
+                double recordHeight = measurer.height(block, bodyWidth);
+                double spacing = body.getChildren().isEmpty() ? 0 : body.getSpacing();
+                if (!body.getChildren().isEmpty() && used + recordHeight + spacing > bodyHeight) {
                     break;
                 }
-                body.getChildren().add(recordBlock(fields, record));
-                used += Math.min(recordHeight + 12, bodyHeight);
+                if (recordHeight > bodyHeight) {
+                    throw new IllegalArgumentException("An entry is too tall for the printable area. Reduce margins, select fewer fields, or choose larger paper.");
+                }
+                body.getChildren().add(block);
+                used += recordHeight + spacing;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -463,9 +565,9 @@ public final class PrintService {
         return grid;
     }
 
-    private static void addHeadings(GridPane grid, List<FieldDefinition> fields, int row) {
-        for (int col = 0; col < fields.size(); col++) {
-            grid.add(tableCell(fields.get(col).name(), true), col, row);
+    private static void addRow(GridPane grid, List<Label> labels, int row) {
+        for (int col = 0; col < labels.size(); col++) {
+            grid.add(labels.get(col), col, row);
         }
     }
 
@@ -493,6 +595,7 @@ public final class PrintService {
             return;
         }
         double lineWidth = Math.max(80, area.width() - 16);
+        LayoutMeasurer measurer = new LayoutMeasurer();
         int index = 0;
         int summaryPage = 1;
         while (index < entries.size()) {
@@ -500,22 +603,25 @@ public final class PrintService {
             Label title = new Label(summaryPage == 1 ? "Field Summaries" : "Field Summaries (continued)");
             title.setFont(Font.font(15));
             title.setStyle("-fx-font-weight: bold; -fx-text-fill: black;");
+            double used = measurer.height(title, area.width() - 8);
             summary.getChildren().add(title);
-            double used = 34;
             while (index < entries.size()) {
                 Map.Entry<FieldDefinition, String> entry = entries.get(index);
                 String text = entry.getKey().name() + " — "
                         + entry.getKey().summaryType().displayName() + ": " + entry.getValue();
-                double lineHeight = estimateTextHeight(text, lineWidth) + 6;
-                if (summary.getChildren().size() > 1 && used + lineHeight > bodyHeight) {
-                    break;
-                }
                 Label line = new Label(text);
                 line.setWrapText(true);
                 line.setMaxWidth(lineWidth);
                 line.setStyle("-fx-text-fill: black;");
+                double lineHeight = measurer.height(line, lineWidth) + summary.getSpacing();
+                if (summary.getChildren().size() > 1 && used + lineHeight > bodyHeight) {
+                    break;
+                }
+                if (used + lineHeight > bodyHeight) {
+                    throw new IllegalArgumentException("A summary cannot fit inside the printable area. Reduce margins or choose larger paper.");
+                }
                 summary.getChildren().add(line);
-                used += Math.min(lineHeight, bodyHeight);
+                used += lineHeight;
                 index++;
                 if (used >= bodyHeight) {
                     break;
@@ -640,45 +746,42 @@ public final class PrintService {
         if (options.showPageNumbers()) {
             reserved += FOOTER_RESERVE;
         }
-        return Math.max(100, area.height() - reserved);
-    }
-
-    private static double estimateHeadingHeight(List<FieldDefinition> fields, List<Double> widths) {
-        double tallest = CELL_BASE_HEIGHT;
-        for (int i = 0; i < fields.size(); i++) {
-            double width = i < widths.size() ? widths.get(i) : widths.getLast();
-            tallest = Math.max(tallest, estimateTextHeight(fields.get(i).name(), width));
+        double available = area.height() - reserved;
+        if (available < 100) {
+            throw new IllegalArgumentException("The margins and report header leave too little space for entries. Reduce the margins or shorten the title.");
         }
-        return tallest;
+        return available;
     }
 
-    private static double estimateRecordRowHeight(List<FieldDefinition> fields, RecordData record,
-                                                  List<Double> widths) {
-        double tallest = CELL_BASE_HEIGHT;
-        for (int i = 0; i < fields.size(); i++) {
-            FieldDefinition field = fields.get(i);
-            double width = i < widths.size() ? widths.get(i) : widths.getLast();
-            tallest = Math.max(tallest,
-                    estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width));
+    private static double measuredRowHeight(List<Label> labels, List<Double> widths,
+                                            LayoutMeasurer measurer) {
+        double height = 0;
+        for (int i = 0; i < labels.size(); i++) {
+            height = Math.max(height, measurer.height(labels.get(i), widths.get(i)));
         }
-        return tallest;
+        return height;
     }
 
-    private static double estimateRecordBlockHeight(List<FieldDefinition> fields, RecordData record, double width) {
-        double fieldsHeight = fields.stream().mapToDouble(field -> Math.max(
-                estimateTextHeight(field.name(), 150),
-                estimateTextHeight(UiUtil.formatValue(field, record.value(field.id())), width))).sum();
-        return 28 + fieldsHeight;
-    }
+    /** Measure the actual styled control at its final width, including wrapping,
+     * padding, borders and minimum height, rather than estimating by characters. */
+    private static final class LayoutMeasurer {
+        private final Group host = new Group();
+        // Retain the scene so applyCss uses the same neutral default stylesheet
+        // as withPageLayout; never measure in the themed settings window.
+        private final Scene scene = new Scene(host);
 
-    private static double estimateTextHeight(String text, double width) {
-        String safe = text == null ? "" : text;
-        int charactersPerLine = Math.max(8, (int) (width / 7.0));
-        int lines = 0;
-        for (String explicitLine : safe.split("\\R", -1)) {
-            lines += Math.max(1, (explicitLine.length() + charactersPerLine - 1) / charactersPerLine);
+        private double height(Region control, double width) {
+            if (control.getParent() != null || control.getScene() != null) {
+                throw new IllegalStateException("Print measurement requires a detached control.");
+            }
+            host.getChildren().add(control);
+            try {
+                control.applyCss();
+                return Math.ceil(Math.max(control.minHeight(width), control.prefHeight(width)));
+            } finally {
+                host.getChildren().clear();
+            }
         }
-        return Math.max(CELL_BASE_HEIGHT, 10 + lines * TEXT_LINE_HEIGHT);
     }
 
     private static HBox reportHeader(String reportTitle, String printDate) {

@@ -39,6 +39,12 @@ public final class PrintPreviewDialog {
 
     public PrintPreviewDialog(Window owner, String databaseName, int pageCount,
                               double pageWidth, double pageHeight, IntFunction<Image> renderPage) {
+        this(owner, databaseName, pageCount, pageWidth, pageHeight, renderPage, "");
+    }
+
+    public PrintPreviewDialog(Window owner, String databaseName, int pageCount,
+                              double pageWidth, double pageHeight, IntFunction<Image> renderPage,
+                              String marginDetails) {
         this.pageCount = pageCount;
         this.renderPage = Objects.requireNonNull(renderPage, "renderPage");
         if (pageCount < 1) {
@@ -53,7 +59,8 @@ public final class PrintPreviewDialog {
 
         Label description = new Label(
                 "Review the exact pages PinDB will send to the selected printer. "
-                        + "Use Back to Settings to make changes before printing.");
+                        + "Use Back to Settings to make changes before printing."
+                        + (marginDetails.isBlank() ? "" : "\n" + marginDetails));
         description.setWrapText(true);
         description.getStyleClass().add("subtitle-label");
 

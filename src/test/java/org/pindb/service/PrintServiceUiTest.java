@@ -22,6 +22,7 @@ import org.pindb.model.FieldDefinition;
 import org.pindb.model.FieldType;
 import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
+import org.pindb.model.PrintMargins;
 import org.pindb.model.RecordData;
 import org.pindb.model.SummaryType;
 import org.pindb.ui.PrintPreviewDialog;
@@ -457,14 +458,14 @@ class PrintServiceUiTest {
                     List.of(field(1, "Item", FieldType.TEXT, 0)), DatabaseView.TABLE, 10)) {
                 SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
                 var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
-                var input = (javafx.scene.control.TextField) dialog.getDialogPane().getContent().lookup("#custom-report-title");
+                var input = (javafx.scene.control.TextField) ((javafx.scene.control.ScrollPane) dialog.getDialogPane().getContent()).getContent().lookup("#custom-report-title");
                 assertEquals("", input.getText());
                 input.setText("  Living Room Electronics  ");
                 var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
                 PrintOptions chosen = dialog.getResultConverter().call(continueButton);
                 assertEquals("Living Room Electronics", chosen.reportTitle());
                 var returned = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields(), chosen);
-                var restored = (javafx.scene.control.TextField) returned.getDialogPane().getContent().lookup("#custom-report-title");
+                var restored = (javafx.scene.control.TextField) ((javafx.scene.control.ScrollPane) returned.getDialogPane().getContent()).getContent().lookup("#custom-report-title");
                 assertEquals("Living Room Electronics", restored.getText());
                 restored.clear();
                 PrintOptions blank = returned.getResultConverter().call(returned.getDialogPane().getButtonTypes().getFirst());
@@ -478,6 +479,172 @@ class PrintServiceUiTest {
                         java.nio.file.Files.deleteIfExists(path);
                     }
                 }
+            }
+        });
+    }
+
+    @Test
+    void marginSettingsRoundTripAndFullSheetPreviewMatchesFallbackPlacement() throws Exception {
+        runOnFxThread(() -> {
+            Path directory = java.nio.file.Files.createTempDirectory("pindb-print-margins-");
+            var preferences = java.util.prefs.Preferences.userRoot().node("pindb-test/" + java.util.UUID.randomUUID());
+            try (var database = org.pindb.db.DatabaseService.create(directory.resolve("margins.pindb"),
+                    "Margins", "", List.of(field(1, "Item", FieldType.TEXT, 0)), DatabaseView.TABLE, 10)) {
+                SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
+                var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
+                var root = ((javafx.scene.control.ScrollPane) dialog.getDialogPane().getContent()).getContent();
+                var preset = (javafx.scene.control.ComboBox<String>) root.lookup("#print-margin-preset");
+                var top = (javafx.scene.control.TextField) root.lookup("#print-margin-top");
+                var bottom = (javafx.scene.control.TextField) root.lookup("#print-margin-bottom");
+                var left = (javafx.scene.control.TextField) root.lookup("#print-margin-left");
+                var right = (javafx.scene.control.TextField) root.lookup("#print-margin-right");
+                var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
+                assertEquals(PrintMargins.NORMAL, dialog.getResultConverter().call(continueButton).margins());
+                preset.setValue("Wide (1.5 in)");
+                assertEquals("1.5", top.getText());
+                assertEquals(PrintMargins.WIDE, dialog.getResultConverter().call(continueButton).margins());
+                top.setText("0.5");
+                bottom.setText("1.25");
+                left.setText("0.75");
+                right.setText("1.5");
+                assertEquals("Custom", preset.getValue());
+                PrintOptions chosen = dialog.getResultConverter().call(continueButton);
+                assertEquals(PrintMargins.fromInches(0.5, 1.25, 0.75, 1.5), chosen.margins());
+                var returned = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields(), chosen);
+                assertEquals(chosen.margins(), returned.getResultConverter()
+                        .call(returned.getDialogPane().getButtonTypes().getFirst()).margins());
+                top.setText("-1");
+                assertTrue(dialog.getDialogPane().lookupButton(continueButton).isDisable());
+                top.setText("0.5");
+                assertFalse(dialog.getDialogPane().lookupButton(continueButton).isDisable());
+
+                for (boolean landscape : List.of(false, true)) {
+                    PrintGeometry geometry = PrintGeometry.resolve(landscape ? 792 : 612, landscape ? 612 : 792,
+                            chosen.margins(), new PrintMargins(12, 12, 12, 12));
+                    PrintService.PrintArea area = geometry.contentArea();
+                    javafx.scene.layout.Pane page = new javafx.scene.layout.Pane();
+                    page.setStyle("-fx-background-color: white;");
+                    page.setPrefSize(area.width(), area.height());
+                    var first = new javafx.scene.shape.Rectangle(2, 2, 10, 10);
+                    first.setFill(javafx.scene.paint.Color.RED);
+                    var last = new javafx.scene.shape.Rectangle(area.width() - 12, area.height() - 12, 10, 10);
+                    last.setFill(javafx.scene.paint.Color.BLUE);
+                    page.getChildren().addAll(first, last);
+                    var preview = PrintService.snapshotSheet(page, geometry);
+                    var content = PrintService.renderFallbackPage(page, area);
+                    var output = new java.awt.image.BufferedImage((int) (geometry.paperWidth() * 2),
+                            (int) (geometry.paperHeight() * 2), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    var graphics = output.createGraphics();
+                    try {
+                        graphics.setColor(java.awt.Color.WHITE);
+                        graphics.fillRect(0, 0, output.getWidth(), output.getHeight());
+                        graphics.scale(2, 2);
+                        PrintService.drawFallbackPage(graphics, content, geometry);
+                    } finally {
+                        graphics.dispose();
+                    }
+                    assertEquals(output.getWidth(), (int) preview.getWidth());
+                    assertEquals(output.getHeight(), (int) preview.getHeight());
+                    int x1 = (int) (geometry.margins().left() * 2) + 12;
+                    int y1 = (int) (geometry.margins().top() * 2) + 12;
+                    int x2 = (int) ((geometry.paperWidth() - geometry.margins().right()) * 2) - 12;
+                    int y2 = (int) ((geometry.paperHeight() - geometry.margins().bottom()) * 2) - 12;
+                    assertEquals(0xffff0000, preview.getPixelReader().getArgb(x1, y1));
+                    assertEquals(0xff0000ff, preview.getPixelReader().getArgb(x2, y2));
+                    for (int[] point : new int[][]{{x1, y1}, {x2, y2}, {2, 2}, {2, y2}, {x2, 2}}) {
+                        assertEquals(preview.getPixelReader().getArgb(point[0], point[1]),
+                                output.getRGB(point[0], point[1]));
+                    }
+                    assertEquals(0xffffffff, output.getRGB(2, 2));
+                    assertNull(page.getScene());
+                }
+            } finally {
+                preferences.removeNode();
+                try (var paths = java.nio.file.Files.walk(directory)) {
+                    for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        java.nio.file.Files.deleteIfExists(path);
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void widerMarginsRecalculateColumnWidthsAndPageCount() throws Exception {
+        runOnFxThread(() -> {
+            List<FieldDefinition> fields = List.of(field(1, "Code", FieldType.TEXT, 0),
+                    field(2, "Description", FieldType.TEXT, 1));
+            DatabaseInfo info = new DatabaseInfo(Path.of("margin-pagination.pindb"), "Margins", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            List<RecordData> records = new ArrayList<>();
+            for (int i = 0; i < 80; i++) {
+                records.add(new RecordData(i + 1, now, now, null,
+                        new LinkedHashMap<>(Map.of(1L, "A" + i, 2L, "Sample entry"))));
+            }
+            for (boolean landscape : List.of(false, true)) {
+                for (PrintArrangement arrangement : PrintArrangement.values()) {
+                    int previousPages = 0;
+                    double previousWidth = Double.MAX_VALUE;
+                    for (PrintMargins margins : List.of(PrintMargins.NARROW, PrintMargins.NORMAL, PrintMargins.WIDE)) {
+                        PrintOptions options = new PrintOptions(arrangement, landscape, true, false,
+                                true, true, false, List.of(1L, 2L), Map.of(1L, 1.0, 2L, 3.0), "", margins);
+                        PrintGeometry geometry = PrintGeometry.resolve(landscape ? 792 : 612, landscape ? 612 : 792,
+                                margins, new PrintMargins(12, 12, 12, 12));
+                        var pages = PrintService.printablePages(info, fields, records, options, geometry.contentArea());
+                        assertTrue(pages.size() >= previousPages);
+                        if (arrangement == PrintArrangement.COLUMNS) {
+                            var grid = (GridPane) ((BorderPane) pages.getFirst()).getCenter();
+                            double width = grid.getColumnConstraints().stream()
+                                    .mapToDouble(c -> c.getPrefWidth()).sum();
+                            assertTrue(width < previousWidth);
+                            assertEquals(geometry.contentArea().width() - 8, width, 0.001);
+                            previousWidth = width;
+                        }
+                        previousPages = pages.size();
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void longNarrowGlyphValuesAreMeasuredInsteadOfRejectedByCharacterCount() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition field = field(1, "Description", FieldType.TEXT, 0);
+            DatabaseInfo info = new DatabaseInfo(Path.of("measured-print.pindb"), "Measured report", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            // A long string of narrow glyphs fits, although the old seven-point
+            // character estimate predicted a height greater than a whole page.
+            RecordData oversized = new RecordData(2, now, now, null,
+                    new LinkedHashMap<>(Map.of(1L, "An explicit line\n".repeat(150))));
+            PrintGeometry geometry = PrintGeometry.resolve(612, 792, PrintMargins.NORMAL,
+                    new PrintMargins(12, 12, 12, 12));
+            for (PrintArrangement arrangement : PrintArrangement.values()) {
+                // Row layout reserves a separate field-name column.
+                String narrow = "i".repeat(arrangement == PrintArrangement.COLUMNS ? 3000 : 2400);
+                RecordData fitting = new RecordData(1, now, now, null,
+                        new LinkedHashMap<>(Map.of(1L, narrow)));
+                PrintOptions options = new PrintOptions(arrangement, false, true, false,
+                        true, true, false, List.of(1L));
+                var pages = PrintService.printablePages(info, List.of(field), List.of(fitting),
+                        options, geometry.contentArea());
+                assertEquals(1, pages.size());
+                PrintService.withPageLayout(pages.getFirst(), geometry.contentArea(), printable -> {
+                    BorderPane report = (BorderPane) printable;
+                    Label value = report.getCenter().lookupAll(".label").stream()
+                            .filter(node -> node instanceof Label label && narrow.equals(label.getText()))
+                            .map(Label.class::cast).findFirst().orElseThrow();
+                    assertTrue(value.getHeight() + 1 >= value.prefHeight(value.getWidth()),
+                            "Measured text must not be clipped.");
+                    assertTrue(report.getCenter().getBoundsInParent().getMaxY()
+                            <= report.getBottom().getBoundsInParent().getMinY() + 0.01);
+                    return null;
+                });
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> PrintService.printablePages(info, List.of(field), List.of(oversized),
+                                options, geometry.contentArea()));
             }
         });
     }

@@ -65,6 +65,8 @@ public final class HelpDialog extends Dialog<Void> {
 
                         Use **File → Print** to select fields, portrait or landscape orientation, and a columns or rows layout. Select a field and use **Move Up** or **Move Down** to change its report order without changing the database's normal field order. In column layout, use each field's **Width** control to give it more or less horizontal space; PinDB automatically scales the relative widths to the printable page. Column headings can repeat on each printed page. Enable **Report title in header** and enter an optional **Custom title** (up to 160 characters), or leave it blank to use the database name. This does not rename the database.
 
+                        Choose **Page margins**: Narrow (0.5 in), Normal (1 in, default), Wide (1.5 in), or edit each side in inches. Printer minimums may increase individual margins. PinDB adjusts report widths and pagination to the available space, and the full-sheet preview shows the effective margins.
+
                         After printer/page setup, PinDB previews the generated report pages without changing their printable positioning. Move between pages to review the layout, choose **Back to Settings** to make changes, or choose **Print** to continue.
 
                         Use **File → Export Visible Entries to CSV** to open database information in LibreOffice Calc or other spreadsheet software.
