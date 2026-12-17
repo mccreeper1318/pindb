@@ -71,7 +71,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 : (initial.landscape() ? "Landscape" : "Portrait"));
         orientation.setMaxWidth(Double.MAX_VALUE);
 
-        PrintMargins startingMargins = initial == null ? PrintMargins.NORMAL : initial.margins();
+        PrintMargins startingMargins = initial == null ? PrintMargins.DEFAULT : initial.margins();
         ComboBox<String> marginPreset = new ComboBox<>(FXCollections.observableArrayList(
                 "Narrow (0.5 in)", "Normal (1 in)", "Wide (1.5 in)", "Custom"));
         marginPreset.setId("print-margin-preset");

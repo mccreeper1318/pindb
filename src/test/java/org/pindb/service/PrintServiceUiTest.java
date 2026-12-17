@@ -499,7 +499,8 @@ class PrintServiceUiTest {
                 var left = (javafx.scene.control.TextField) root.lookup("#print-margin-left");
                 var right = (javafx.scene.control.TextField) root.lookup("#print-margin-right");
                 var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
-                assertEquals(PrintMargins.NORMAL, dialog.getResultConverter().call(continueButton).margins());
+                assertEquals(PrintMargins.NARROW, dialog.getResultConverter().call(continueButton).margins());
+                assertEquals("Narrow (0.5 in)", preset.getValue());
                 preset.setValue("Wide (1.5 in)");
                 assertEquals("1.5", top.getText());
                 assertEquals(PrintMargins.WIDE, dialog.getResultConverter().call(continueButton).margins());

@@ -21,7 +21,7 @@ public record PrintOptions(
     public static final int MAX_REPORT_TITLE_LENGTH = 160;
 
     public PrintOptions {
-        margins = margins == null ? PrintMargins.NORMAL : margins;
+        margins = margins == null ? PrintMargins.DEFAULT : margins;
         includeGroupSummaries = groupFieldId != null && includeGroupSummaries;
         reportTitle = reportTitle == null ? "" : reportTitle.strip();
         if (reportTitle.length() > MAX_REPORT_TITLE_LENGTH) {
@@ -81,7 +81,7 @@ public record PrintOptions(
             String reportTitle
     ) {
         this(arrangement, landscape, showDatabaseName, showPrintDate, showPageNumbers,
-                repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, reportTitle, PrintMargins.NORMAL);
+                repeatHeadings, includeSummaries, fieldIds, columnWidthWeights, reportTitle, PrintMargins.DEFAULT);
     }
 
     // Existing callers remain ungrouped unless they explicitly opt in.

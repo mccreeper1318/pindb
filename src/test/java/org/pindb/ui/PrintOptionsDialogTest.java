@@ -76,7 +76,9 @@ class PrintOptionsDialogTest {
     void marginParsingValidatesInchesAndDefaultsOldOptions() {
         PrintOptions legacy = new PrintOptions(PrintArrangement.COLUMNS, false, true, true,
                 true, true, false, List.of(1L));
-        assertEquals(PrintMargins.NORMAL, legacy.margins());
+        assertEquals(PrintMargins.NARROW, legacy.margins());
+        assertEquals(PrintMargins.NARROW, new PrintOptions(PrintArrangement.COLUMNS, false, true, true,
+                true, true, false, List.of(1L), java.util.Map.of(), "", null).margins());
         assertEquals(PrintMargins.fromInches(0.5, 1.25, 0, 1.5),
                 PrintOptionsDialog.parseMargins(List.of(".5", "1.25", "0", "1.5")));
         assertEquals("Normal (1 in)", PrintOptionsDialog.presetFor(PrintMargins.NORMAL));
