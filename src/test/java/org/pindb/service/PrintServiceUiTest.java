@@ -499,7 +499,8 @@ class PrintServiceUiTest {
                 var left = (javafx.scene.control.TextField) root.lookup("#print-margin-left");
                 var right = (javafx.scene.control.TextField) root.lookup("#print-margin-right");
                 var continueButton = dialog.getDialogPane().getButtonTypes().getFirst();
-                assertEquals(PrintMargins.NORMAL, dialog.getResultConverter().call(continueButton).margins());
+                assertEquals(PrintMargins.NARROW, dialog.getResultConverter().call(continueButton).margins());
+                assertEquals("Narrow (0.5 in)", preset.getValue());
                 preset.setValue("Wide (1.5 in)");
                 assertEquals("1.5", top.getText());
                 assertEquals(PrintMargins.WIDE, dialog.getResultConverter().call(continueButton).margins());
@@ -716,6 +717,163 @@ class PrintServiceUiTest {
                 }
             }
         });
+    }
+
+    @Test
+    void groupedReportsPackSmallGroupsAndKeepSubtotalsSeparateFromOverallSummaries() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition category = field(1, "Category", FieldType.TEXT, 0);
+            FieldDefinition item = field(2, "Item", FieldType.TEXT, 1);
+            FieldDefinition amount = new FieldDefinition(3, "Amount", FieldType.CURRENCY, 2,
+                    false, "", "", "", false, null, List.of(), SummaryType.SUM);
+            List<FieldDefinition> fields = List.of(category, item, amount);
+            DatabaseInfo info = new DatabaseInfo(Path.of("groups.pindb"), "Inventory", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            var records = List.of(
+                    new RecordData(4, now, now, null, Map.of(1L, "Tools", 2L, "Hammer", 3L, "10")),
+                    new RecordData(3, now, now, null, Map.of(1L, "Books", 2L, "Novel", 3L, "25")),
+                    new RecordData(2, now, now, null, Map.of(1L, "Tools", 2L, "Wrench", 3L, "5")),
+                    new RecordData(1, now, now, null, Map.of(2L, "Unassigned", 3L, "7")));
+            var area = new PrintService.PrintArea(648, 648);
+            for (PrintArrangement arrangement : PrintArrangement.values()) {
+                for (boolean groupTotals : List.of(false, true)) {
+                    for (boolean overallTotals : List.of(false, true)) {
+                        PrintOptions options = new PrintOptions(arrangement, false, true, false,
+                                true, true, overallTotals, List.of(3L, 2L), Map.of(3L, 1.0, 2L, 3.0),
+                                "Grouped inventory", PrintMargins.NORMAL, 1L, groupTotals);
+                        List<Node> pages = PrintService.printablePages(info, fields, records, options, area);
+                        var allText = pages.stream().flatMap(page -> reportLabels(page).stream()).toList();
+                        assertTrue(allText.indexOf("Category: Tools") < allText.indexOf("Category: Books"));
+                        assertTrue(allText.indexOf("Hammer") < allText.indexOf("Wrench"));
+                        assertTrue(allText.indexOf("Wrench") < allText.indexOf("Novel"));
+                        assertTrue(allText.contains("Category: (No value)"));
+                        assertEquals(groupTotals, allText.contains("Amount — Sum: $15.00"));
+                        assertEquals(groupTotals, allText.contains("Amount — Sum: $25.00"));
+                        assertEquals(groupTotals, allText.contains("Amount — Sum: $7.00"));
+                        assertEquals(overallTotals, allText.contains("Amount — Sum: $47.00"));
+                        assertEquals(overallTotals, allText.contains("Field Summaries"));
+                        assertTrue(allText.contains("Grouped inventory"));
+                        assertFalse(allText.contains("Category"), "Grouping field need not be a printed field.");
+                        var firstBody = (javafx.scene.layout.VBox) ((BorderPane) pages.getFirst()).getCenter();
+                        assertTrue(firstBody.getChildren().size() >= 2, "Small groups should share available page space.");
+                        if (arrangement == PrintArrangement.COLUMNS) {
+                            var section = (javafx.scene.layout.VBox) firstBody.getChildren().getFirst();
+                            var grid = (GridPane) section.getChildren().get(1);
+                            assertEquals("Amount", ((Label) grid.getChildren().getFirst()).getText());
+                            assertEquals(3 * grid.getColumnConstraints().getFirst().getPrefWidth(),
+                                    grid.getColumnConstraints().get(1).getPrefWidth(), 0.01);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void longGroupsContinueAcrossPagesWithoutLosingRecordsOrRepeatingSubtotals() throws Exception {
+        runOnFxThread(() -> {
+            FieldDefinition category = field(1, "Category", FieldType.TEXT, 0);
+            FieldDefinition item = field(2, "Item", FieldType.TEXT, 1);
+            FieldDefinition amount = new FieldDefinition(3, "Amount", FieldType.CURRENCY, 2,
+                    false, "", "", "", false, null, List.of(), SummaryType.SUM);
+            List<FieldDefinition> fields = List.of(category, item, amount);
+            DatabaseInfo info = new DatabaseInfo(Path.of("group-pages.pindb"), "Inventory", "", 1,
+                    DatabaseView.TABLE, false, 10);
+            LocalDateTime now = LocalDateTime.of(2026, 12, 15, 8, 0);
+            List<RecordData> records = new ArrayList<>();
+            for (int i = 0; i < 36; i++) {
+                records.add(new RecordData(i + 1, now, now, null,
+                        Map.of(1L, "Long group", 2L, "Item-" + i, 3L, "1")));
+            }
+            records.add(new RecordData(37, now, now, null, Map.of(1L, "Small group", 2L, "Other item", 3L, "2")));
+            for (boolean landscape : List.of(false, true)) {
+                var geometry = PrintGeometry.resolve(landscape ? 792 : 612, landscape ? 612 : 792,
+                        PrintMargins.WIDE, new PrintMargins(12, 12, 12, 12));
+                for (PrintArrangement arrangement : PrintArrangement.values()) {
+                    PrintOptions options = new PrintOptions(arrangement, landscape, true, false,
+                            true, false, true, List.of(2L, 3L), Map.of(), "Grouped report",
+                            PrintMargins.WIDE, 1L, true);
+                    var pages = PrintService.printablePages(info, fields, records, options, geometry.contentArea());
+                    assertTrue(pages.size() > 2);
+                    var allText = pages.stream().flatMap(page -> reportLabels(page).stream()).toList();
+                    assertTrue(allText.contains("Category: Long group (continued)"));
+                    for (int i = 0; i < 36; i++) {
+                        String text = "Item-" + i;
+                        assertEquals(1L, allText.stream().filter(text::equals).count());
+                    }
+                    assertEquals(1L, allText.stream().filter("Amount — Sum: $36.00"::equals).count());
+                    assertEquals(1L, allText.stream().filter("Amount — Sum: $38.00"::equals).count());
+                    assertTrue(allText.indexOf("Amount — Sum: $36.00") < allText.indexOf("Category: Small group"));
+                    for (int i = 0; i < pages.size(); i++) {
+                        int pageNumber = i + 1;
+                        PrintService.withPageLayout(pages.get(i), geometry.contentArea(), printable -> {
+                            BorderPane report = (BorderPane) printable;
+                            assertEquals("Page " + pageNumber + " of " + pages.size(), ((Label) report.getBottom()).getText());
+                            var body = (javafx.scene.layout.VBox) report.getCenter();
+                            double bottom = body.getChildren().stream().mapToDouble(child ->
+                                    child.getBoundsInParent().getMaxY()).max().orElse(0);
+                            assertTrue(bottom <= body.getHeight() + 1, "Grouped content must remain within the page body.");
+                            return null;
+                        });
+                    }
+                    var sheet = PrintService.snapshotSheet(pages.getFirst(), geometry);
+                    assertEquals(geometry.paperWidth() * 2, sheet.getWidth(), 0.01);
+                    assertEquals(geometry.paperHeight() * 2, sheet.getHeight(), 0.01);
+                }
+            }
+        });
+    }
+
+    @Test
+    void groupedSettingsRestoreSelectionAndDisableSubtotalsWhenUngrouped() throws Exception {
+        runOnFxThread(() -> {
+            Path directory = java.nio.file.Files.createTempDirectory("pindb-group-settings-");
+            var preferences = java.util.prefs.Preferences.userRoot().node("pindb-test/" + java.util.UUID.randomUUID());
+            try (var database = org.pindb.db.DatabaseService.create(directory.resolve("grouped.pindb"),
+                    "Inventory", "", List.of(field(1, "Category", FieldType.TEXT, 0),
+                    field(2, "Item", FieldType.TEXT, 1)), DatabaseView.TABLE, 10)) {
+                SettingsService settings = new SettingsService(preferences, directory.resolve("notes.md"));
+                var dialog = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields());
+                var root = ((javafx.scene.control.ScrollPane) dialog.getDialogPane().getContent()).getContent();
+                var group = (javafx.scene.control.ComboBox<?>) root.lookup("#print-group-field");
+                var subtotals = (javafx.scene.control.CheckBox) root.lookup("#print-group-summaries");
+                assertTrue(subtotals.isDisable());
+                group.getSelectionModel().select(1);
+                assertFalse(subtotals.isDisable());
+                subtotals.setSelected(true);
+                PrintOptions chosen = dialog.getResultConverter().call(dialog.getDialogPane().getButtonTypes().getFirst());
+                assertEquals(Long.valueOf(database.fields().getFirst().id()), chosen.groupFieldId());
+                assertTrue(chosen.includeGroupSummaries());
+                var returned = new org.pindb.ui.PrintOptionsDialog(null, settings, database, database.fields(), chosen);
+                var restored = returned.getResultConverter().call(returned.getDialogPane().getButtonTypes().getFirst());
+                assertEquals(chosen.groupFieldId(), restored.groupFieldId());
+                assertTrue(restored.includeGroupSummaries());
+                group.getSelectionModel().select(0);
+                assertFalse(subtotals.isSelected());
+                assertTrue(subtotals.isDisable());
+                assertNull(dialog.getResultConverter().call(dialog.getDialogPane().getButtonTypes().getFirst()).groupFieldId());
+            } finally {
+                preferences.removeNode();
+                try (var paths = java.nio.file.Files.walk(directory)) {
+                    for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        java.nio.file.Files.deleteIfExists(path);
+                    }
+                }
+            }
+        });
+    }
+
+    private static List<String> reportLabels(Node node) {
+        List<String> labels = new ArrayList<>();
+        if (node instanceof Label label) {
+            labels.add(label.getText());
+        } else if (node instanceof javafx.scene.Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                labels.addAll(reportLabels(child));
+            }
+        }
+        return labels;
     }
 
     private static Button button(Stage stage, String text) {

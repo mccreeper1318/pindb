@@ -10,8 +10,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PrintGeometryTest {
     @Test
-    void defaultsAreOneInchAndHardwareMinimumsAreAppliedPerSide() {
+    void presetsAndDefaultAreCorrectAndHardwareMinimumsAreAppliedPerSide() {
         assertEquals(new PrintMargins(72, 72, 72, 72), PrintMargins.NORMAL);
+        assertEquals(PrintMargins.NARROW, PrintMargins.DEFAULT);
         assertEquals(new PrintMargins(36, 36, 36, 36), PrintMargins.NARROW);
         assertEquals(new PrintMargins(108, 108, 108, 108), PrintMargins.WIDE);
         PrintMargins requested = PrintMargins.fromInches(0.25, 1.5, 0.5, 1);

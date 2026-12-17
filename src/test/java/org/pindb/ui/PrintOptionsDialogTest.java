@@ -76,7 +76,9 @@ class PrintOptionsDialogTest {
     void marginParsingValidatesInchesAndDefaultsOldOptions() {
         PrintOptions legacy = new PrintOptions(PrintArrangement.COLUMNS, false, true, true,
                 true, true, false, List.of(1L));
-        assertEquals(PrintMargins.NORMAL, legacy.margins());
+        assertEquals(PrintMargins.NARROW, legacy.margins());
+        assertEquals(PrintMargins.NARROW, new PrintOptions(PrintArrangement.COLUMNS, false, true, true,
+                true, true, false, List.of(1L), java.util.Map.of(), "", null).margins());
         assertEquals(PrintMargins.fromInches(0.5, 1.25, 0, 1.5),
                 PrintOptionsDialog.parseMargins(List.of(".5", "1.25", "0", "1.5")));
         assertEquals("Normal (1 in)", PrintOptionsDialog.presetFor(PrintMargins.NORMAL));
@@ -85,6 +87,19 @@ class PrintOptionsDialogTest {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                     () -> PrintOptionsDialog.parseMargins(List.of(invalid, "1", "1", "1")));
         }
+    }
+
+    @Test
+    void groupingChoicesExcludeDocumentsAndUngroupedOptionsDisableGroupSummaries() {
+        FieldDefinition category = field(1, "Category", 0);
+        FieldDefinition document = field(2, "Receipt", 1);
+        document.setType(FieldType.DOCUMENT);
+        var choices = PrintOptionsDialog.groupChoices(List.of(category, document));
+        assertEquals(List.of("None", "Category"), choices.stream().map(Object::toString).toList());
+        var options = new PrintOptions(PrintArrangement.COLUMNS, false, true, true, true, true,
+                false, List.of(1L), java.util.Map.of(), "", PrintMargins.NORMAL, null, true);
+        org.junit.jupiter.api.Assertions.assertFalse(options.includeGroupSummaries());
+        org.junit.jupiter.api.Assertions.assertNull(options.groupFieldId());
     }
 
     private static FieldDefinition field(long id, String name, int position) {

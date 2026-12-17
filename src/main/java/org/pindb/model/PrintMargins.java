@@ -6,6 +6,7 @@ public record PrintMargins(double top, double bottom, double left, double right)
     public static final PrintMargins NARROW = uniformInches(0.5);
     public static final PrintMargins NORMAL = uniformInches(1.0);
     public static final PrintMargins WIDE = uniformInches(1.5);
+    public static final PrintMargins DEFAULT = NARROW;
 
     public PrintMargins {
         for (double margin : new double[]{top, bottom, left, right}) {

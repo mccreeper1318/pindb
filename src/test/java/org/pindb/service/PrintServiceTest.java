@@ -94,6 +94,49 @@ class PrintServiceTest {
         assertTrue(widths.get(1) > widths.get(0));
     }
 
+    @Test
+    void groupsFollowVisibleRecordOrderAndPreserveBlankValuesAndLiteralNoValue() {
+        FieldDefinition category = new FieldDefinition(1, "Category", FieldType.TEXT, 0,
+                false, "", "", "", false, null, List.of(), SummaryType.NONE);
+        FieldDefinition amount = new FieldDefinition(2, "Amount", FieldType.CURRENCY, 1,
+                false, "", "", "", false, null, List.of(), SummaryType.SUM);
+        var explicitNull = new LinkedHashMap<Long, String>();
+        explicitNull.put(1L, null);
+        explicitNull.put(2L, "5");
+        List<RecordData> visible = List.of(
+                record(8, Map.of(1L, "Tools", 2L, "30")),
+                record(6, Map.of(1L, "Books", 2L, "20")),
+                record(5, Map.of(1L, "Tools", 2L, "10")),
+                record(4, Map.of(2L, "2")),
+                record(3, Map.of(1L, "   ", 2L, "3")),
+                record(2, explicitNull),
+                record(1, Map.of(1L, "No value", 2L, "1")));
+        var groups = PrintService.groupRecords(category, visible);
+        assertEquals(java.util.Arrays.asList("Tools", "Books", null, "No value"),
+                groups.stream().map(PrintService.ReportGroup::value).toList());
+        assertEquals(List.of(8L, 5L), groups.getFirst().records().stream().map(RecordData::id).toList());
+        assertEquals(List.of(4L, 3L, 2L), groups.get(2).records().stream().map(RecordData::id).toList());
+        assertEquals(visible.size(), groups.stream().mapToInt(group -> group.records().size()).sum());
+        assertEquals("$40.00", PrintService.summaries(List.of(amount), groups.getFirst().records()).get(amount));
+        assertEquals("$10.00", PrintService.summaries(List.of(amount), groups.get(2).records()).get(amount));
+        assertEquals("$71.00", PrintService.summaries(List.of(amount), visible).get(amount));
+        assertTrue(PrintService.groupRecords(category, List.of()).isEmpty());
+    }
+
+    @Test
+    void equivalentNumericGroupingValuesShareAGroup() {
+        FieldDefinition number = new FieldDefinition(1, "Year", FieldType.NUMBER, 0,
+                false, "", "", "", false, null, List.of(), SummaryType.NONE);
+        var groups = PrintService.groupRecords(number, List.of(
+                record(1, Map.of(1L, "2026.00")),
+                record(2, Map.of(1L, "2025")),
+                record(3, Map.of(1L, "2026")),
+                record(4, Map.of(1L, "legacy"))));
+        assertEquals(List.of("2026", "2025", "legacy"),
+                groups.stream().map(PrintService.ReportGroup::value).toList());
+        assertEquals(List.of(1L, 3L), groups.getFirst().records().stream().map(RecordData::id).toList());
+    }
+
     private static RecordData record(long id, Map<Long, String> values) {
         LocalDateTime now = LocalDateTime.of(2026, 7, 27, 12, 0);
         return new RecordData(id, now, now, null, new LinkedHashMap<>(values));

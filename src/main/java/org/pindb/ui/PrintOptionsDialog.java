@@ -24,6 +24,7 @@ import javafx.scene.layout.Region;
 import javafx.stage.Window;
 import org.pindb.db.DatabaseService;
 import org.pindb.model.FieldDefinition;
+import org.pindb.model.FieldType;
 import org.pindb.model.PrintArrangement;
 import org.pindb.model.PrintOptions;
 import org.pindb.model.PrintMargins;
@@ -50,7 +51,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                               List<FieldDefinition> fields, PrintOptions initial) {
         initOwner(owner);
         setTitle("Print Database");
-        setHeaderText("Choose formatting, page margins, fields, and column widths before previewing");
+        setHeaderText("Choose formatting, page margins, grouping, and fields before previewing");
         setResizable(true);
         ButtonType print = new ButtonType("Continue", ButtonBar.ButtonData.OK_DONE);
         getDialogPane().getButtonTypes().addAll(print, ButtonType.CANCEL);
@@ -70,7 +71,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 : (initial.landscape() ? "Landscape" : "Portrait"));
         orientation.setMaxWidth(Double.MAX_VALUE);
 
-        PrintMargins startingMargins = initial == null ? PrintMargins.NORMAL : initial.margins();
+        PrintMargins startingMargins = initial == null ? PrintMargins.DEFAULT : initial.margins();
         ComboBox<String> marginPreset = new ComboBox<>(FXCollections.observableArrayList(
                 "Narrow (0.5 in)", "Normal (1 in)", "Wide (1.5 in)", "Custom"));
         marginPreset.setId("print-margin-preset");
@@ -160,6 +161,29 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         summaries.setSelected(initial == null
                 ? Boolean.parseBoolean(database.getMeta("print_summaries", "true"))
                 : initial.includeSummaries());
+
+        List<GroupChoice> groupChoices = groupChoices(fields);
+        ComboBox<GroupChoice> groupField = new ComboBox<>(FXCollections.observableArrayList(groupChoices));
+        groupField.setId("print-group-field");
+        groupField.setMaxWidth(Double.MAX_VALUE);
+        groupField.setValue(groupChoices.stream()
+                .filter(choice -> java.util.Objects.equals(choice.fieldId(), initial == null ? null : initial.groupFieldId()))
+                .findFirst().orElse(groupChoices.getFirst()));
+        CheckBox groupSummaries = new CheckBox("Include group subtotals / summaries");
+        groupSummaries.setId("print-group-summaries");
+        groupSummaries.setSelected(initial != null && initial.includeGroupSummaries()
+                && groupField.getValue().fieldId() != null);
+        Runnable updateGroupSummaries = () -> {
+            boolean grouped = groupField.getValue() != null && groupField.getValue().fieldId() != null;
+            if (!grouped) groupSummaries.setSelected(false);
+            groupSummaries.setDisable(!grouped);
+        };
+        groupField.valueProperty().addListener((observable, oldValue, newValue) -> updateGroupSummaries.run());
+        updateGroupSummaries.run();
+        Label groupHelp = new Label("Groups follow the first occurrence of each value in the visible records. "
+                + "Records keep their current order within each group. Subtotals use the selected fields' summary settings.");
+        groupHelp.setWrapText(true);
+        groupHelp.getStyleClass().add("muted-label");
 
         ObservableList<FieldDefinition> printFields = FXCollections.observableArrayList(
                 printFieldOrder(fields, initial));
@@ -266,10 +290,16 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(pageNumbers, 0, 10, 2, 1);
         grid.add(repeatHeadings, 0, 11, 2, 1);
         grid.add(summaries, 0, 12, 2, 1);
-        grid.add(new Label("Fields to print:"), 0, 13, 2, 1);
-        grid.add(orderHelp, 0, 14, 2, 1);
-        grid.add(fieldList, 0, 15, 2, 1);
-        grid.add(orderButtons, 0, 16, 2, 1);
+        Label groupLabel = new Label("Group by:");
+        groupLabel.setLabelFor(groupField);
+        grid.add(groupLabel, 0, 13);
+        grid.add(groupField, 1, 13);
+        grid.add(groupSummaries, 0, 14, 2, 1);
+        grid.add(groupHelp, 0, 15, 2, 1);
+        grid.add(new Label("Fields to print:"), 0, 16, 2, 1);
+        grid.add(orderHelp, 0, 17, 2, 1);
+        grid.add(fieldList, 0, 18, 2, 1);
+        grid.add(orderButtons, 0, 19, 2, 1);
         GridPane.setHgrow(reportTitle, Priority.ALWAYS);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
         ScrollPane scroll = new ScrollPane(grid);
@@ -311,13 +341,31 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
             database.setMeta("print_summaries", Boolean.toString(summaries.isSelected()));
             return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
                     pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
-                    chosen, chosenWidths, reportTitle.getText(), margins);
+                    chosen, chosenWidths, reportTitle.getText(), margins,
+                    groupField.getValue() == null ? null : groupField.getValue().fieldId(),
+                    groupSummaries.isSelected());
         });
         getDialogPane().sceneProperty().addListener((observable, oldScene, newScene) -> {
             if (newScene != null) {
                 UiUtil.applyStyles(newScene, settings);
             }
         });
+    }
+
+    // Document values are storage references, not useful report group keys.
+    static List<GroupChoice> groupChoices(List<FieldDefinition> fields) {
+        List<GroupChoice> choices = new ArrayList<>();
+        choices.add(new GroupChoice(null, "None"));
+        fields.stream().filter(field -> field.type() != FieldType.DOCUMENT)
+                .forEach(field -> choices.add(new GroupChoice(field.id(), field.name())));
+        return List.copyOf(choices);
+    }
+
+    record GroupChoice(Long fieldId, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
     private static TextField marginInput(String id, double points) {
