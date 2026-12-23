@@ -1,5 +1,6 @@
 package org.pindb.ui;
 
+import javafx.beans.binding.Bindings;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -21,6 +22,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import org.pindb.db.DatabaseService;
 import org.pindb.model.FieldDefinition;
@@ -37,6 +39,8 @@ import java.util.List;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class PrintOptionsDialog extends Dialog<PrintOptions> {
     private static final int MIN_WIDTH_WEIGHT = 1;
@@ -58,28 +62,20 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
 
         ComboBox<PrintArrangement> arrangement = new ComboBox<>(
                 FXCollections.observableArrayList(PrintArrangement.values()));
-        arrangement.setValue(initial == null
-                ? parseArrangement(database.getMeta("print_layout", "COLUMNS"))
-                : initial.arrangement());
         arrangement.setMaxWidth(Double.MAX_VALUE);
 
         ComboBox<String> orientation = new ComboBox<>(
                 FXCollections.observableArrayList("Portrait", "Landscape"));
-        orientation.setValue(initial == null
-                ? ("LANDSCAPE".equalsIgnoreCase(database.getMeta("print_orientation", "LANDSCAPE"))
-                        ? "Landscape" : "Portrait")
-                : (initial.landscape() ? "Landscape" : "Portrait"));
         orientation.setMaxWidth(Double.MAX_VALUE);
 
-        PrintMargins startingMargins = initial == null ? PrintMargins.DEFAULT : initial.margins();
         ComboBox<String> marginPreset = new ComboBox<>(FXCollections.observableArrayList(
                 "Narrow (0.5 in)", "Normal (1 in)", "Wide (1.5 in)", "Custom"));
         marginPreset.setId("print-margin-preset");
         marginPreset.setMaxWidth(Double.MAX_VALUE);
-        TextField topMargin = marginInput("print-margin-top", startingMargins.top());
-        TextField bottomMargin = marginInput("print-margin-bottom", startingMargins.bottom());
-        TextField leftMargin = marginInput("print-margin-left", startingMargins.left());
-        TextField rightMargin = marginInput("print-margin-right", startingMargins.right());
+        TextField topMargin = marginInput("print-margin-top");
+        TextField bottomMargin = marginInput("print-margin-bottom");
+        TextField leftMargin = marginInput("print-margin-left");
+        TextField rightMargin = marginInput("print-margin-right");
         List<TextField> marginInputs = List.of(topMargin, bottomMargin, leftMargin, rightMargin);
         Label marginHelp = new Label("Margins are in inches. Printer minimums may increase them; preview shows the effective margins.");
         marginHelp.setWrapText(true);
@@ -96,17 +92,26 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 PrintMargins value = readMargins(marginInputs);
                 marginPreset.setValue(presetFor(value));
                 marginError.setVisible(false);
-                getDialogPane().lookupButton(print).setDisable(false);
             } catch (IllegalArgumentException exception) {
                 marginPreset.setValue("Custom");
                 marginError.setText("Enter a non-negative number for each margin.");
                 marginError.setVisible(true);
-                getDialogPane().lookupButton(print).setDisable(true);
             } finally {
                 updatingMargins[0] = false;
             }
         };
-        marginPreset.setValue(presetFor(startingMargins));
+        Consumer<PrintMargins> setMargins = margins -> {
+            updatingMargins[0] = true;
+            try {
+                topMargin.setText(inchesText(margins.top()));
+                bottomMargin.setText(inchesText(margins.bottom()));
+                leftMargin.setText(inchesText(margins.left()));
+                rightMargin.setText(inchesText(margins.right()));
+            } finally {
+                updatingMargins[0] = false;
+            }
+            syncMargins.run();
+        };
         marginPreset.valueProperty().addListener((observable, oldValue, newValue) -> {
             if (updatingMargins[0]) return;
             PrintMargins preset = switch (newValue == null ? "Custom" : newValue) {
@@ -115,18 +120,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
                 case "Wide (1.5 in)" -> PrintMargins.WIDE;
                 default -> null;
             };
-            if (preset != null) {
-                updatingMargins[0] = true;
-                try {
-                    double[] values = {preset.top(), preset.bottom(), preset.left(), preset.right()};
-                    for (int i = 0; i < values.length; i++) {
-                        marginInputs.get(i).setText(inchesText(values[i]));
-                    }
-                } finally {
-                    updatingMargins[0] = false;
-                }
-                syncMargins.run();
-            }
+            if (preset != null) setMargins.accept(preset);
         });
         marginInputs.forEach(input -> input.textProperty().addListener((o, oldValue, newValue) -> syncMargins.run()));
         HBox marginRow = new HBox(8);
@@ -139,8 +133,7 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         }
 
         CheckBox databaseName = new CheckBox("Report title in header");
-        databaseName.setSelected(initial == null || initial.showDatabaseName());
-        TextField reportTitle = new TextField(initial == null ? "" : initial.reportTitle());
+        TextField reportTitle = new TextField();
         reportTitle.setId("custom-report-title");
         reportTitle.setPromptText("Leave blank to use the database name");
         reportTitle.setMaxWidth(Double.MAX_VALUE);
@@ -152,27 +145,16 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         reportTitleHelp.setWrapText(true);
         reportTitleHelp.getStyleClass().add("muted-label");
         CheckBox printDate = new CheckBox("Print date in header");
-        printDate.setSelected(initial == null || initial.showPrintDate());
         CheckBox pageNumbers = new CheckBox("Page numbers");
-        pageNumbers.setSelected(initial == null || initial.showPageNumbers());
         CheckBox repeatHeadings = new CheckBox("Repeat field headings on every page");
-        repeatHeadings.setSelected(initial == null || initial.repeatHeadings());
         CheckBox summaries = new CheckBox("Include field summaries for visible entries");
-        summaries.setSelected(initial == null
-                ? Boolean.parseBoolean(database.getMeta("print_summaries", "true"))
-                : initial.includeSummaries());
 
         List<GroupChoice> groupChoices = groupChoices(fields);
         ComboBox<GroupChoice> groupField = new ComboBox<>(FXCollections.observableArrayList(groupChoices));
         groupField.setId("print-group-field");
         groupField.setMaxWidth(Double.MAX_VALUE);
-        groupField.setValue(groupChoices.stream()
-                .filter(choice -> java.util.Objects.equals(choice.fieldId(), initial == null ? null : initial.groupFieldId()))
-                .findFirst().orElse(groupChoices.getFirst()));
         CheckBox groupSummaries = new CheckBox("Include group subtotals / summaries");
         groupSummaries.setId("print-group-summaries");
-        groupSummaries.setSelected(initial != null && initial.includeGroupSummaries()
-                && groupField.getValue().fieldId() != null);
         Runnable updateGroupSummaries = () -> {
             boolean grouped = groupField.getValue() != null && groupField.getValue().fieldId() != null;
             if (!grouped) groupSummaries.setSelected(false);
@@ -185,18 +167,11 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         groupHelp.setWrapText(true);
         groupHelp.getStyleClass().add("muted-label");
 
-        ObservableList<FieldDefinition> printFields = FXCollections.observableArrayList(
-                printFieldOrder(fields, initial));
-        Set<Long> selectedFieldIds = new HashSet<>();
+        ObservableList<FieldDefinition> printFields = FXCollections.observableArrayList();
+        var selectedFieldIds = FXCollections.<Long>observableSet();
         Map<Long, Integer> widthWeights = new LinkedHashMap<>();
-        for (FieldDefinition field : fields) {
-            boolean selected = initial == null || initial.fieldIds().contains(field.id());
-            if (selected) {
-                selectedFieldIds.add(field.id());
-            }
-            double configured = initial == null ? 1.0 : initial.columnWidthWeight(field.id());
-            widthWeights.put(field.id(), clampWidthWeight((int) Math.round(configured)));
-        }
+        var invalid = Bindings.isEmpty(selectedFieldIds).or(marginError.visibleProperty());
+        getDialogPane().lookupButton(print).disableProperty().bind(invalid);
 
         ListView<FieldDefinition> fieldList = new ListView<>(printFields);
         fieldList.setPrefHeight(185);
@@ -270,7 +245,6 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
-        grid.setPadding(new Insets(8));
         grid.add(new Label("Arrangement:"), 0, 0);
         grid.add(arrangement, 1, 0);
         grid.add(new Label("Orientation:"), 0, 1);
@@ -302,7 +276,65 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         grid.add(orderButtons, 0, 19, 2, 1);
         GridPane.setHgrow(reportTitle, Priority.ALWAYS);
         GridPane.setHgrow(fieldList, Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(grid);
+
+        Consumer<PrintOptions> apply = options -> {
+            arrangement.setValue(options.arrangement());
+            orientation.setValue(options.landscape() ? "Landscape" : "Portrait");
+            setMargins.accept(options.margins());
+            databaseName.setSelected(options.showDatabaseName());
+            reportTitle.setText(options.reportTitle());
+            printDate.setSelected(options.showPrintDate());
+            pageNumbers.setSelected(options.showPageNumbers());
+            repeatHeadings.setSelected(options.repeatHeadings());
+            summaries.setSelected(options.includeSummaries());
+            groupField.setValue(groupChoices.stream()
+                    .filter(choice -> java.util.Objects.equals(choice.fieldId(), options.groupFieldId()))
+                    .findFirst().orElse(groupChoices.getFirst()));
+            groupSummaries.setSelected(options.includeGroupSummaries() && groupField.getValue().fieldId() != null);
+
+            selectedFieldIds.clear();
+            widthWeights.clear();
+            Set<Long> selected = new HashSet<>(options.fieldIds());
+            for (FieldDefinition field : fields) {
+                if (selected.contains(field.id())) selectedFieldIds.add(field.id());
+                int width = (int) Math.round(options.columnWidthWeight(field.id()));
+                widthWeights.put(field.id(), clampWidthWeight(width));
+            }
+            printFields.setAll(printFieldOrder(fields, options));
+            fieldList.getSelectionModel().clearSelection();
+            fieldList.refresh();
+        };
+        apply.accept(initial == null ? defaults(database, fields) : initial);
+
+        Supplier<PrintOptions> current = () -> {
+            List<Long> chosen = printFields.stream()
+                    .map(FieldDefinition::id)
+                    .filter(selectedFieldIds::contains)
+                    .toList();
+            Map<Long, Double> chosenWidths = new LinkedHashMap<>();
+            for (Long fieldId : chosen) {
+                chosenWidths.put(fieldId, widthWeights.getOrDefault(fieldId, MIN_WIDTH_WEIGHT).doubleValue());
+            }
+
+            PrintMargins margins = readMargins(marginInputs);
+            PrintArrangement selected = arrangement.getValue() == null
+                    ? PrintArrangement.COLUMNS : arrangement.getValue();
+            boolean landscape = "Landscape".equals(orientation.getValue());
+            return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
+                    pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
+                    chosen, chosenWidths, reportTitle.getText(), margins,
+                    groupField.getValue() == null ? null : groupField.getValue().fieldId(),
+                    groupSummaries.isSelected());
+        };
+
+        Label noFields = new Label("Select at least one field to print or save a preset.");
+        noFields.visibleProperty().bind(Bindings.isEmpty(selectedFieldIds));
+        noFields.managedProperty().bind(noFields.visibleProperty());
+        grid.add(noFields, 0, 20, 2, 1);
+        PrintPresetBar presets = new PrintPresetBar(database, current, apply, invalid);
+        VBox content = new VBox(8, presets, grid);
+        content.setPadding(new Insets(8));
+        ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         scroll.setPrefViewportHeight(580);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
@@ -310,46 +342,25 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         getDialogPane().setPrefWidth(680);
 
         setResultConverter(button -> {
-            if (button != print) {
-                return null;
-            }
-            List<Long> chosen = printFields.stream()
-                    .map(FieldDefinition::id)
-                    .filter(selectedFieldIds::contains)
-                    .toList();
-            if (chosen.isEmpty()) {
-                UiUtil.warning(owner, "No Fields Selected", "Select at least one field to print.");
-                return null;
-            }
-
-            Map<Long, Double> chosenWidths = new LinkedHashMap<>();
-            for (Long fieldId : chosen) {
-                chosenWidths.put(fieldId, widthWeights.getOrDefault(fieldId, MIN_WIDTH_WEIGHT).doubleValue());
-            }
-
-            PrintMargins margins;
-            try {
-                margins = readMargins(marginInputs);
-            } catch (IllegalArgumentException exception) {
-                return null;
-            }
-            PrintArrangement selected = arrangement.getValue() == null
-                    ? PrintArrangement.COLUMNS : arrangement.getValue();
-            boolean landscape = "Landscape".equals(orientation.getValue());
-            database.setMeta("print_layout", selected.name());
-            database.setMeta("print_orientation", landscape ? "LANDSCAPE" : "PORTRAIT");
-            database.setMeta("print_summaries", Boolean.toString(summaries.isSelected()));
-            return new PrintOptions(selected, landscape, databaseName.isSelected(), printDate.isSelected(),
-                    pageNumbers.isSelected(), repeatHeadings.isSelected(), summaries.isSelected(),
-                    chosen, chosenWidths, reportTitle.getText(), margins,
-                    groupField.getValue() == null ? null : groupField.getValue().fieldId(),
-                    groupSummaries.isSelected());
+            if (button != print || invalid.get()) return null;
+            PrintOptions options = current.get();
+            database.setMeta("print_layout", options.arrangement().name());
+            database.setMeta("print_orientation", options.landscape() ? "LANDSCAPE" : "PORTRAIT");
+            database.setMeta("print_summaries", Boolean.toString(options.includeSummaries()));
+            return options;
         });
         getDialogPane().sceneProperty().addListener((observable, oldScene, newScene) -> {
             if (newScene != null) {
                 UiUtil.applyStyles(newScene, settings);
             }
         });
+    }
+
+    private static PrintOptions defaults(DatabaseService database, List<FieldDefinition> fields) {
+        return new PrintOptions(parseArrangement(database.getMeta("print_layout", "COLUMNS")),
+                "LANDSCAPE".equalsIgnoreCase(database.getMeta("print_orientation", "LANDSCAPE")),
+                true, true, true, true, Boolean.parseBoolean(database.getMeta("print_summaries", "true")),
+                fields.stream().map(FieldDefinition::id).toList());
     }
 
     // Document values are storage references, not useful report group keys.
@@ -368,8 +379,8 @@ public final class PrintOptionsDialog extends Dialog<PrintOptions> {
         }
     }
 
-    private static TextField marginInput(String id, double points) {
-        TextField input = new TextField(inchesText(points));
+    private static TextField marginInput(String id) {
+        TextField input = new TextField();
         input.setId(id);
         input.setPrefColumnCount(4);
         input.setMaxWidth(78);

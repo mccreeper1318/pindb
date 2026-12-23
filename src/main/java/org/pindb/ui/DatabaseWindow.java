@@ -683,14 +683,12 @@ public final class DatabaseWindow implements AutoCloseable {
     }
 
     private void printDatabase() {
-        PrintOptions previous = null;
+        PrintOptionsDialog dialog = new PrintOptionsDialog(stage, context.settings(), database, fields);
         while (true) {
-            PrintOptions options = new PrintOptionsDialog(
-                    stage, context.settings(), database, fields, previous).showAndWait().orElse(null);
+            PrintOptions options = dialog.showAndWait().orElse(null);
             if (options == null) {
                 return;
             }
-            previous = options;
             try {
                 PrintService.PrintResult result = PrintService.print(
                         stage, database.info(), fields, new ArrayList<>(filtered), options);

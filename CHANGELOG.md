@@ -3,6 +3,7 @@
 ## 0.5.0
 
 ### Added
+- Added named print presets for each database, with reusable report formatting, margins, fields, and grouping, plus warnings when fields change (Issue #145).
 - Added optional report grouping by field value, with continuation headings, blank-value groups, independent group subtotals and overall summaries, and support for custom print layouts and preview (Issue #144).
 - Added customizable print page margins with half-inch (Narrow) defaults, standard presets, printer-aware validation, and full-sheet preview with automatic column width and pagination adjustments (Issue #215).
 - Added downloadable Windows x64 and macOS ARM64 CI test installers with SHA-256 checksums and reserved native versions that support sequential upgrades back to official releases (Issue #217).

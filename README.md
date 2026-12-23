@@ -89,6 +89,7 @@ Document fields store the original file inside the `.pindb` database. Embedded d
 - Sum, average, minimum, maximum, and entry-count summaries where supported.
 - CSV import and export.
 - Printable column or record layouts with an optional custom report title.
+- Save, load, rename, update, and delete print presets in each database. Presets remember report formatting and field choices while using the currently visible records.
 - Optional grouping by a field, with continuation headings, per-group subtotals and separate overall report summaries.
 - Portrait/landscape, headings, database names, dates, page numbers, and summaries.
 - Custom report field ordering without changing the database's normal field order.
