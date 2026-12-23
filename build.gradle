@@ -176,7 +176,7 @@ def javafxVersion = '25.0.3'
 def sqliteVersion = '3.55.0.0'
 def slf4jVersion = '2.0.20'
 def pdfboxVersion = '3.0.8'
-def poiVersion = '6.0.0'
+def poiVersion = '6.0.1'
 
 def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
 def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
