@@ -12,6 +12,7 @@
 - Added configurable relative column widths for printed column reports, automatically scaled to the available printable width with minimum-width protection, consistent wrapping, and matching preview/final output (Issue #142).
 
 ### Changed
+- Updated Apache POI (poi-ooxml) from 6.0.0 to 6.0.1 (PR #225).
 - Limited new official installers to Windows x64 and macOS Apple Silicon, retaining Linux-hosted regression tests and historical release assets (Issue #218).
 - Updated SQLite JDBC from 3.54.1.0 to 3.55.0.0 (PR #212).
 - Updated the Gradle wrapper from 9.9.3 to 9.9.4 (PR #213).
