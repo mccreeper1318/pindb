@@ -4,10 +4,10 @@ From 0.5.0 Beta 5, official release packages target Windows 11 x64 and macOS App
 
 ## Release checklist
 
-1. Merge the intended release changes to `main`.
+1. Merge the intended prerelease changes to `dev` for betas. Merge the intended stable release changes to `main` for stable releases.
 2. Confirm Windows x64, macOS ARM64 and Linux-hosted Java/JavaFX regression CI are green. Ensure the upcoming official version is the latest target in `packaging/native-version-plan.txt`; see [CI test installers](ci-test-installers.md) for how to append a new allocation.
 3. Before a stable release, complete the milestone's website release-readiness checklist on `gh-pages`.
-4. Create and push the intended release tag from the release commit. Use its exact tag as the workflow ref if manually dispatching or recovering a release; never build historical tags with newer release workflows.
+4. Create and push the intended release tag from the release commit (`dev` for betas, `main` for stable releases). Use its exact tag as the workflow ref if manually dispatching or recovering a release; never build historical tags with newer release workflows.
 5. The release coordinator creates or validates a draft, classifies the tag as stable or prerelease, and dispatches Windows and Apple Silicon macOS package builds.
 6. Each native build verifies the installer and generates its package-specific SHA-256 checksum.
 7. The coordinator waits for both builds to succeed and checks the exact expected asset names and all checksums before publishing the draft.

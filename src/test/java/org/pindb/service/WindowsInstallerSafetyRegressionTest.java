@@ -55,9 +55,10 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(script.contains("Documents sentinel was removed."));
         assertTrue(script.contains("\"--resource-dir\", $resourcesPath"));
         assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.3\""));
-        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.4.test.1\""));
-        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.4.test.2\""));
-        assertTrue(script.contains("Get-NativeVersion \"0.5.0-beta.5\""));
+        assertTrue(script.contains("writeNativeInstallerSmokeVersions"));
+        assertTrue(script.contains("native-installer-smoke-versions.txt"));
+        assertTrue(script.contains("Build-TestMsi -Version $native"));
+        assertTrue(script.contains("$previousMsi, \"/qn\", \"/norestart\") -ExpectFailure"));
         assertTrue(script.contains("Installer modified user-data fixture"));
     }
 

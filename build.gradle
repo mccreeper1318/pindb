@@ -236,6 +236,20 @@ processResources {
     from('CHANGELOG.md') { into 'org/pindb/app' }
 }
 
+// Derive the upgrade fixtures from the same allocation used to name the
+// downloadable CI installer; avoid leaving platform smoke tests on a past beta.
+def nativeSmokeVersions = { plan, String candidate ->
+    String prefix = plan.prefix + '.'
+    if (!candidate.startsWith(prefix)) {
+        throw new GradleException("Smoke-test candidate is outside the allocation for ${plan.target}: ${candidate}")
+    }
+    windowsNativeVersion(candidate) // validates the candidate slot
+    int previousIndex = releasePlans.indexOf(plan) - 1
+    def previous = previousIndex < 0 ? '0.5.0-beta.4' : releasePlans[previousIndex].target
+    def slots = [1L, Math.min(2L, plan.slots), candidate.substring(prefix.length()).toLong()].unique().sort()
+    return [previous] + slots.collect { prefix + it } + [plan.target]
+}
+
 tasks.register('verifyNativePackageVersionMapping') {
     group = 'verification'
     description = 'Verifies four-part PinDB versions map monotonically into native three-part package versions.'
@@ -273,6 +287,10 @@ tasks.register('verifyNativePackageVersionMapping') {
                 first.firstRun != 1L || first.prefix != '0.5.0-beta.4.test') {
             throw new GradleException('The first published/test installer allocation must never change.')
         }
+        def beta6 = releasePlans.find { it.target == '0.5.0-beta.6' }
+        if (beta6 == null || beta6.start != 21001L || beta6.slots != 999L || beta6.firstRun != 17L) {
+            throw new GradleException('The Beta 6 installer allocation must remain unchanged.')
+        }
         releasePlans.each { plan ->
             def a = plan.prefix + '.1'
             def z = plan.prefix + '.' + plan.slots
@@ -290,6 +308,27 @@ tasks.register('verifyNativePackageVersionMapping') {
                 boolean rejected = false
                 try { plannedNativeVersion(value) } catch (GradleException ignored) { rejected = true }
                 if (!rejected) throw new GradleException("Invalid test version accepted: ${value}")
+            }
+        }
+        // Exercise every allocation, including its first and last CI candidates.
+        releasePlans.each { plan ->
+            [1L, plan.slots].each { slot ->
+                String candidate = plan.prefix + '.' + slot
+                def sequence = nativeSmokeVersions(plan, candidate)
+                if (!sequence.contains(candidate) || sequence.last() != plan.target ||
+                        sequence.unique(false).size() != sequence.size()) {
+                    throw new GradleException("Invalid native smoke-test sequence for ${candidate}.")
+                }
+                [windowsNativeVersion, macNativeVersion].each { mapping ->
+                    def nativeVersions = sequence.collect { value ->
+                        mapping(value).tokenize('.').collect { it.toInteger() }
+                    }
+                    for (int i = 1; i < nativeVersions.size(); i++) {
+                        if (compareKeys(nativeVersions[i - 1], nativeVersions[i]) >= 0) {
+                            throw new GradleException("Smoke-test versions must increase for ${candidate}.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -317,6 +356,22 @@ tasks.register('writeCiInstallerVersion') {
         def nativeVersion = windowsNativeVersion(appVersion)
         output.get().asFile.parentFile.mkdirs()
         output.get().asFile.setText("${appVersion}\n${nativeVersion}\n", 'UTF-8')
+    }
+}
+
+tasks.register('writeNativeInstallerSmokeVersions') {
+    group = 'distribution'
+    description = 'Writes the previous official, test candidates, and next official installer versions.'
+    def output = layout.buildDirectory.file('native-installer-smoke-versions.txt')
+    inputs.file(versionPlanFile)
+    inputs.property('candidate', semanticVersion)
+    outputs.file(output)
+    doLast {
+        def versions = nativeSmokeVersions(releasePlans.last(), semanticVersion)
+        output.get().asFile.parentFile.mkdirs()
+        output.get().asFile.setText(versions.collect { version ->
+            "${version}|${windowsNativeVersion(version)}|${macNativeVersion(version)}"
+        }.join('\n') + '\n', 'UTF-8')
     }
 }
 
