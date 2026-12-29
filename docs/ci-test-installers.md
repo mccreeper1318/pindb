@@ -36,6 +36,10 @@ These are maintainer test builds, not official releases. CI uses read-only repos
 | 0.5.0-beta.4.test.2 | 2.0.2 | 2.0.2 |
 | 0.5.0-beta.4.test.999 | 2.9.99 | 2.9.99 |
 | Official 0.5.0-beta.5 | 2.10.0 | 2.10.0 |
+| 0.5.0-beta.5.test.1 | 2.10.1 | 2.10.1 |
+| 0.5.0-beta.5.test.2 | 2.10.2 | 2.10.2 |
+| 0.5.0-beta.5.test.999 | 2.19.99 | 2.19.99 |
+| Official 0.5.0-beta.6 | 2.20.0 | 2.20.0 |
 
 The native counter is independent of the application's semantic version and starts above the previously published installer versions. Windows MSI only compares its first three numeric components; the new counter uses a common safe subset for Windows and macOS. Existing package identities, Windows upgrade UUID, installation directories and downgrade protection are unchanged.
 
@@ -47,7 +51,7 @@ Keep `packaging/native-version-plan.txt` append-only. Its columns are:
 target|first shared Native Installer CI run number|first native counter|test slots
 ```
 
-Before developing against the next release, append a row for its intended official version. Use a first run number greater than the previous row's first run and at or below the next actual shared workflow run number. Reserve a new native range starting strictly above the previous row's official counter (previous start + slots). The new official counter is start + slots. For example, after Beta 5, Beta 6 could use a row of the form `0.5.0-beta.6|NEXT_RUN|21001|999` (replace NEXT_RUN with the actual next run number). The range is limited to 1–10,000 test slots; an out-of-range run fails rather than wrapping. Do not reset or rename the shared CI workflow or alter an existing allocation. Rebase outdated branches before installing their artifacts; versions generated from an older plan remain below the official target of that plan.
+Before developing against the next release, append a row for its intended official version. Use a first run number greater than the previous row's first run and at or below the next actual shared workflow run number. Reserve a new native range starting strictly above the previous row's official counter (previous start + slots). The new official counter is start + slots. For the next release append a fresh interval above Beta 6 (2.20.0), using the next shared workflow run number. Windows and macOS installer smoke-test fixtures follow the latest allocation automatically. The range is limited to 1–10,000 test slots; an out-of-range run fails rather than wrapping. Do not reset or rename the shared CI workflow or alter an existing allocation. Rebase outdated branches before installing their artifacts; versions generated from an older plan remain below the official target of that plan.
 
 The test prefix for beta.N, alpha.N or rc.N uses the preceding sequence plus `.test.<slot>` (e.g. beta.4.test.1 sorts below beta.5). Stable and hotfix targets use a reserved RC test prefix for the target numeric version. Gradle validates the ordering of plan rows, counter bounds, sequence bounds and historical mappings. The release coordinator accepts only the latest planned official tag. Unallocated newer versions cannot be packaged; update the plan first.
 

@@ -35,18 +35,10 @@ printf 'theme=dark\n' > "$SETTINGS"
 # Real SQLite file for the preservation check.
 sqlite3 "$DATABASE" 'CREATE TABLE fixture (value TEXT); INSERT INTO fixture VALUES ("keep");'
 shasum -a 256 "$SETTINGS" "$DATABASE" > "$WORK/fixtures.sha256"
-versions=(0.5.0-beta.4 0.5.0-beta.4.test.1 0.5.0-beta.4.test.2 0.5.0-beta.5)
-native=(1.5.0 2.0.1 2.0.2 2.10.0)
-# Exercise the actual downloadable candidate as well as representative
-# fixtures when testing within the Beta 5 allocation.
-if [[ "$CI_APP_VERSION" =~ ^0\.5\.0-beta\.4\.test\.([0-9]+)$ ]] &&
-   [[ "${BASH_REMATCH[1]}" -gt 2 ]]; then
-  versions=(0.5.0-beta.4 0.5.0-beta.4.test.1 0.5.0-beta.4.test.2 "$CI_APP_VERSION" 0.5.0-beta.5)
-  native=(1.5.0 2.0.1 2.0.2 "$CI_NATIVE_VERSION" 2.10.0)
-fi
-for i in "${!versions[@]}"; do
-  VERSION="${versions[$i]}"
-  EXPECTED="${native[$i]}"
+# Resolve the sequence once before synthetic builds clean the build directory.
+./gradlew --no-daemon writeNativeInstallerSmokeVersions "-PappVersion=$CI_APP_VERSION"
+cp build/native-installer-smoke-versions.txt "$WORK/versions.txt"
+while IFS='|' read -r VERSION WINDOWS_NATIVE EXPECTED <&3; do
   PKG="$WORK/PinDB-$VERSION-macos-arm64.pkg"
   if [[ "$VERSION" == "$CI_APP_VERSION" ]]; then
     cp "$WORK/artifact/PinDB-$VERSION-macos-arm64.pkg" "$PKG"
@@ -64,5 +56,5 @@ for i in "${!versions[@]}"; do
   # Confirm the native Installer registered the same package identity.
   pkgutil --pkg-info "$ID"
   shasum -a 256 -c "$WORK/fixtures.sha256"
-done
-echo "Verified Apple Silicon fresh install, sequential test upgrades and official Beta 5 upgrade."
+done 3< "$WORK/versions.txt"
+echo "Verified Apple Silicon fresh install, sequential test upgrades and next official release upgrade."

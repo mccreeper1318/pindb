@@ -22,13 +22,9 @@ if ($mainJars.Count -ne 1) {
 $root = Join-Path $env:RUNNER_TEMP ("pindb-installer-safety-" + [Guid]::NewGuid().ToString("N"))
 $baselineDirectory = Join-Path $root "baseline"
 $upgradeDirectory = Join-Path $root "upgrade"
-$nextBetaDirectory = Join-Path $root "next-beta"
 $stableDirectory = Join-Path $root "stable"
 $hotfixDirectory = Join-Path $root "hotfix"
-$test1Directory = Join-Path $root "test-1"
-$test2Directory = Join-Path $root "test-2"
-$officialDirectory = Join-Path $root "official-beta"
-New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory, $nextBetaDirectory, $stableDirectory, $hotfixDirectory, $test1Directory, $test2Directory, $officialDirectory | Out-Null
+New-Item -ItemType Directory -Force -Path $baselineDirectory, $upgradeDirectory, $stableDirectory, $hotfixDirectory | Out-Null
 
 $documentsDirectory = [Environment]::GetFolderPath("MyDocuments")
 if (-not (Test-Path $documentsDirectory -PathType Container)) {
@@ -185,10 +181,7 @@ $baselineMsi = $null
 $upgradeMsi = $null
 $stableMsi = $null
 $hotfixMsi = $null
-$nextBetaMsi = $null
-$test1Msi = $null
-$test2Msi = $null
-$officialMsi = $null
+$plannedMsis = @()
 
 try {
     if (Test-Path $appDirectory) {
@@ -198,13 +191,24 @@ try {
     # Both published beta.1 and beta.2 have the same native baseline.
     $baselineMsi = Build-TestMsi -Version "0.5.0" -Destination $baselineDirectory -LegacyIcon
     $upgradeMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.3") -Destination $upgradeDirectory
-    $nextBetaMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4") -Destination $nextBetaDirectory
-    $test1Msi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4.test.1") -Destination $test1Directory
-    $test2Msi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.4.test.2") -Destination $test2Directory
-    $officialMsi = Build-TestMsi -Version (Get-NativeVersion "0.5.0-beta.5") -Destination $officialDirectory
-    # Representative later stable/hotfix native versions, not allocated release tags.
-    $stableMsi = Build-TestMsi -Version "2.10.1" -Destination $stableDirectory
-    $hotfixMsi = Build-TestMsi -Version "2.10.2" -Destination $hotfixDirectory
+    & .\gradlew.bat --no-daemon writeNativeInstallerSmokeVersions "-PappVersion=$env:CI_APP_VERSION" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Could not resolve native installer smoke-test versions." }
+    $versions = @(Get-Content "build\native-installer-smoke-versions.txt" | Where-Object { $_ })
+    for ($i = 0; $i -lt $versions.Count; $i++) {
+        $release, $native, $macNative = $versions[$i] -split '\|'
+        $destination = Join-Path $root "planned-$i"
+        New-Item -ItemType Directory -Force -Path $destination | Out-Null
+        $plannedMsis += Build-TestMsi -Version $native -Destination $destination
+    }
+    # Representative later stable/hotfix versions above the official counter.
+    $official = [version](($versions[-1] -split '\|')[1])
+    $counter = $official.Major * 10000 + $official.Minor * 100 + $official.Build
+    $nextVersions = @(@(1, 2) | ForEach-Object {
+        $next = $counter + $_
+        "{0}.{1}.{2}" -f [Math]::Floor($next / 10000), [Math]::Floor(($next % 10000) / 100), ($next % 100)
+    })
+    $stableMsi = Build-TestMsi -Version $nextVersions[0] -Destination $stableDirectory
+    $hotfixMsi = Build-TestMsi -Version $nextVersions[1] -Destination $hotfixDirectory
 
     Invoke-Msi -Arguments @("/i", $baselineMsi, "/qn", "/norestart")
     Assert-Sentinels
@@ -231,21 +235,19 @@ try {
     }
 
     Assert-LauncherIcon $launcher
-    foreach ($candidate in @($nextBetaMsi, $test1Msi, $test2Msi, $officialMsi, $stableMsi, $hotfixMsi)) {
+    $previousMsi = $null
+    foreach ($candidate in ($plannedMsis + @($stableMsi, $hotfixMsi))) {
         Invoke-Msi -Arguments @("/i", $candidate, "/qn", "/norestart")
         Assert-Sentinels
         if (-not (Test-Path $launcher -PathType Leaf)) {
             throw "PinDB was missing after upgrade to $candidate."
         }
         Assert-LauncherIcon $launcher
-        if ($candidate -eq $test2Msi) {
-            Invoke-Msi -Arguments @("/i", $test1Msi, "/qn", "/norestart") -ExpectFailure
+        if ($previousMsi) {
+            Invoke-Msi -Arguments @("/i", $previousMsi, "/qn", "/norestart") -ExpectFailure
             Assert-Sentinels
         }
-        if ($candidate -eq $officialMsi) {
-            Invoke-Msi -Arguments @("/i", $test2Msi, "/qn", "/norestart") -ExpectFailure
-            Assert-Sentinels
-        }
+        $previousMsi = $candidate
     }
 
     Invoke-Msi -Arguments @("/i", $stableMsi, "/qn", "/norestart") -ExpectFailure
@@ -262,7 +264,7 @@ try {
     }
 }
 finally {
-    foreach ($candidate in @($hotfixMsi, $stableMsi, $officialMsi, $test2Msi, $test1Msi, $nextBetaMsi)) {
+    foreach ($candidate in (@($hotfixMsi, $stableMsi) + $plannedMsis)) {
         if ($candidate -and (Test-Path $candidate)) {
             try { Invoke-Msi -Arguments @("/x", $candidate, "/qn", "/norestart") } catch { }
         }
