@@ -6,6 +6,8 @@ import org.pindb.model.DatabaseView;
 import org.pindb.model.FieldDefinition;
 import org.pindb.model.FieldType;
 import org.pindb.model.FilterSpec;
+import org.pindb.model.PrintOptions;
+import org.pindb.model.PrintPreset;
 import org.pindb.model.RecordData;
 import org.pindb.model.SavedView;
 import org.pindb.model.SummaryType;
@@ -209,6 +211,84 @@ public final class DatabaseService implements AutoCloseable {
             statement.setString(2, Objects.requireNonNullElse(value, ""));
             statement.executeUpdate();
         }
+    }
+
+    // Each preset has its own metadata row. Even unreadable settings can be listed, replaced or deleted.
+    private static final String PRINT_PRESET_PREFIX = "print_preset:";
+
+    public List<String> printPresetNames() {
+        List<String> names = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT key FROM pindb_meta WHERE key GLOB ? ORDER BY key COLLATE NOCASE")) {
+            statement.setString(1, PRINT_PRESET_PREFIX + "*");
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) names.add(result.getString(1).substring(PRINT_PRESET_PREFIX.length()));
+            }
+            return List.copyOf(names);
+        } catch (SQLException exception) {
+            throw new DatabaseException("Could not list print presets.", exception);
+        }
+    }
+
+    public PrintPreset loadPrintPreset(String name) {
+        return PrintPresetCodec.decode(printPresetValue(name), fields());
+    }
+
+    public String createPrintPreset(String name, PrintOptions options) {
+        return transaction(() -> {
+            String normalized = availablePrintPresetName(name, null);
+            setMetaInternal(PRINT_PRESET_PREFIX + normalized, PrintPresetCodec.encode(options, fields()));
+            return normalized;
+        });
+    }
+
+    public void updatePrintPreset(String name, PrintOptions options) {
+        transaction(() -> {
+            printPresetValue(name);
+            setMetaInternal(PRINT_PRESET_PREFIX + name, PrintPresetCodec.encode(options, fields()));
+            return null;
+        });
+    }
+
+    public String renamePrintPreset(String name, String newName) {
+        return transaction(() -> {
+            String normalized = availablePrintPresetName(newName, name);
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE pindb_meta SET key=? WHERE key=?")) {
+                statement.setString(1, PRINT_PRESET_PREFIX + normalized);
+                statement.setString(2, PRINT_PRESET_PREFIX + name);
+                if (statement.executeUpdate() == 0) throw new DatabaseException("This preset no longer exists.");
+            }
+            return normalized;
+        });
+    }
+
+    public void deletePrintPreset(String name) {
+        transaction(() -> {
+            try (PreparedStatement statement = connection.prepareStatement("DELETE FROM pindb_meta WHERE key=?")) {
+                statement.setString(1, PRINT_PRESET_PREFIX + name);
+                if (statement.executeUpdate() == 0) throw new DatabaseException("This preset no longer exists.");
+            }
+            return null;
+        });
+    }
+
+    private String printPresetValue(String name) {
+        String value = getMeta(PRINT_PRESET_PREFIX + name, null);
+        if (value == null) throw new DatabaseException("This preset no longer exists.");
+        return value;
+    }
+
+    private String availablePrintPresetName(String name, String previous) {
+        String normalized = Objects.requireNonNullElse(name, "").strip();
+        if (normalized.isEmpty() || normalized.length() > 120 || normalized.chars().anyMatch(Character::isISOControl)) {
+            throw new DatabaseException("Enter a print preset name of 1 to 120 characters on one line.");
+        }
+        if (printPresetNames().stream().anyMatch(existing ->
+                !existing.equals(previous) && existing.equalsIgnoreCase(normalized))) {
+            throw new DatabaseException("A print preset named “" + normalized + "” already exists.");
+        }
+        return normalized;
     }
 
     public List<SavedView> savedViews() {

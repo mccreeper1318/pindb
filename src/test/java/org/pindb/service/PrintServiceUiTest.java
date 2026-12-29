@@ -449,6 +449,64 @@ class PrintServiceUiTest {
     }
 
     @Test
+    void loadingPrintPresetsRestoresTheFormAndKeepsChangesSeparateFromSavedSettings(
+            @org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+        runOnFxThread(() -> {
+            var preferences = java.util.prefs.Preferences.userRoot().node("pindb-test/" + java.util.UUID.randomUUID());
+            try (var database = org.pindb.db.DatabaseService.create(directory.resolve("presets.pindb"),
+                    "Inventory", "", List.of(field(1, "Room", FieldType.TEXT, 0),
+                    field(2, "Item", FieldType.TEXT, 1), field(3, "Cost", FieldType.CURRENCY, 2)),
+                    DatabaseView.TABLE, 10)) {
+                var fields = database.fields();
+                long item = fields.get(1).id();
+                long cost = fields.getLast().id();
+                PrintOptions saved = new PrintOptions(PrintArrangement.ROWS, false, true, false, false, false,
+                        false, List.of(cost, item), Map.of(cost, 2.0, item, 5.0), "By room",
+                        PrintMargins.fromInches(0.3, 1, 0.5, 1.25), fields.getFirst().id(), true);
+                database.createPrintPreset("Inventory", saved);
+                database.setMeta("print_preset:Broken", "invalid");
+                var dialog = new org.pindb.ui.PrintOptionsDialog(null,
+                        new SettingsService(preferences, directory.resolve("notes.md")), database, fields);
+                var pane = dialog.getDialogPane();
+                var root = ((javafx.scene.control.ScrollPane) pane.getContent()).getContent();
+                var names = (javafx.scene.control.ComboBox<String>) root.lookup("#print-preset");
+                var load = (Button) root.lookup("#print-preset-load");
+                var title = (javafx.scene.control.TextField) root.lookup("#custom-report-title");
+                var next = (Button) pane.lookupButton(pane.getButtonTypes().getFirst());
+                assertTrue(load.isDisabled());
+                names.setValue("Inventory");
+                load.fire();
+                assertEquals("By room", title.getText());
+                assertEquals("COLUMNS", database.getMeta("print_layout", ""));
+                Platform.runLater(next::fire);
+                assertEquals(saved, dialog.showAndWait().orElseThrow());
+
+                // Back to Settings reopens this dialog. A failed load must leave the edits intact.
+                dialog.show();
+                try {
+                    assertEquals("Inventory", names.getValue());
+                    title.setText("One-off title");
+                    names.setValue("Broken");
+                    load.fire();
+                    assertTrue(((Label) root.lookup("#print-preset-notice")).getText().contains("Update"));
+                    assertEquals("One-off title", title.getText());
+                    assertEquals(saved, database.loadPrintPreset("Inventory").options());
+                    names.setValue("Inventory");
+                    load.fire();
+                    assertEquals("By room", title.getText());
+                    assertEquals(saved, dialog.getResultConverter().call(pane.getButtonTypes().getFirst()));
+                    ((Button) pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+                    assertNull(dialog.getResult());
+                } finally {
+                    dialog.close();
+                }
+            } finally {
+                preferences.removeNode();
+            }
+        });
+    }
+
+    @Test
     void printSettingsRestoreTitleWithoutRenamingDatabase() throws Exception {
         runOnFxThread(() -> {
             Path directory = java.nio.file.Files.createTempDirectory("pindb-report-title-");
