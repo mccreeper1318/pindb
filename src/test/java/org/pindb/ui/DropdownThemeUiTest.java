@@ -1,5 +1,6 @@
 package org.pindb.ui;
 
+import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.css.PseudoClass;
@@ -26,7 +27,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.pindb.service.SettingsService.Theme;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -59,6 +62,60 @@ class DropdownThemeUiTest {
     @AfterAll
     static void stopJavaFx() {
         Platform.exit();
+    }
+
+    @Test
+    void systemThemeTracksDesktopChangesInOpenWindowsAndDialogs() throws Exception {
+        runOnFxThread(() -> {
+            Stage stage = new Stage();
+            Label label = new Label("PinDB");
+            Scene scene = new Scene(new VBox(label), 360, 200);
+            stage.setScene(scene);
+            // Override the scene's platform preference to simulate both desktops in CI.
+            scene.getPreferences().setColorScheme(ColorScheme.DARK);
+            UiUtil.applyTheme(scene, Theme.SYSTEM);
+            assertEquals(List.of(BASE, DARK), scene.getStylesheets());
+            Dialog<Void> dialog = new Dialog<>();
+            dialog.initOwner(stage);
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+            try {
+                stage.show();
+                dialog.show();
+                for (ColorScheme scheme : List.of(ColorScheme.DARK, ColorScheme.LIGHT, ColorScheme.DARK)) {
+                    scene.getPreferences().setColorScheme(scheme);
+                    scene.getRoot().applyCss();
+                    boolean dark = scheme == ColorScheme.DARK;
+                    assertEquals(Color.web(dark ? "#e5edf5" : "#172033"), label.getTextFill());
+                    assertEquals(dark ? List.of(BASE, DARK) : List.of(BASE), scene.getStylesheets());
+                    assertEquals(scene.getStylesheets(), dialog.getDialogPane().getScene().getStylesheets());
+                }
+            } finally {
+                dialog.close();
+                stage.close();
+            }
+        });
+    }
+
+    @Test
+    void explicitThemesStayFixedUntilSystemIsSelectedAgain() throws Exception {
+        runOnFxThread(() -> {
+            Scene scene = new Scene(new VBox());
+            UiUtil.applyTheme(scene, Theme.SYSTEM);
+            UiUtil.applyTheme(scene, Theme.SYSTEM);
+            UiUtil.applyTheme(scene, Theme.LIGHT);
+            scene.getPreferences().setColorScheme(ColorScheme.LIGHT);
+            scene.getPreferences().setColorScheme(ColorScheme.DARK);
+            assertEquals(List.of(BASE), scene.getStylesheets());
+
+            UiUtil.applyTheme(scene, Theme.DARK);
+            scene.getPreferences().setColorScheme(ColorScheme.LIGHT);
+            assertEquals(List.of(BASE, DARK), scene.getStylesheets());
+
+            UiUtil.applyTheme(scene, Theme.SYSTEM);
+            assertEquals(List.of(BASE), scene.getStylesheets());
+            scene.getPreferences().setColorScheme(ColorScheme.DARK);
+            assertEquals(List.of(BASE, DARK), scene.getStylesheets());
+        });
     }
 
     @Test
@@ -276,10 +333,7 @@ class DropdownThemeUiTest {
     }
 
     private static void applyTheme(Scene scene, boolean dark) {
-        scene.getStylesheets().setAll(BASE);
-        if (dark) {
-            scene.getStylesheets().add(DARK);
-        }
+        UiUtil.applyTheme(scene, dark ? Theme.DARK : Theme.LIGHT);
     }
 
     private static Region visiblePopup(String selector, Window owner) {

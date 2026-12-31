@@ -25,7 +25,15 @@ shasum -a 256 -c PinDB-<version>-macos-arm64.pkg.sha256
 5. Reopen PinDB and test the PR changes. It uses the same application identity and data locations; do not uninstall the existing installation first.
 6. Install a later test build with a greater version, or enable prerelease updates in Settings to receive the next eligible official beta. Stable-only settings continue to exclude betas. The official release is newer than every test build allocated for it. Do not install older artifacts, especially on macOS where manual PKG installation is not a guaranteed downgrade guard.
 
-These are maintainer test builds, not official releases. CI uses read-only repository permissions, never attaches them to GitHub Releases, and the updater ignores internal test release tags. A rerun of the same workflow run uses the same version and commit but a distinct attempt-labeled artifact; do not treat a rerun as a new version.
+These are maintainer test builds. CI uses read-only repository permissions and never attaches them to GitHub Releases. The updater ignores internal test tags.
+
+## How the next installer is chosen
+
+Native Installer CI reads all published releases, including prereleases, and uses the highest PinDB version. It reads the installer plan from that exact tag. Drafts and test tags do not advance the baseline. No branch edit is needed to start testing after publication.
+
+The first test uses the published native counter plus one. Each subsequent test increments the highest previous test by one across PRs, branches and platforms. CI checks installer artifacts and successful upload steps in Actions history so an expired ZIP or a failed second platform cannot reset the sequence. Preserve the workflow history until the next official release. A run with no uploads consumes no number. Use **Re-run all jobs** to refresh the allocation on retries.
+
+The shared queue covers allocation through upload on both platforms and official publication. Each platform receives the same temporary plan. Its final row is a fixture for testing upgrades to a future official build. It does not authorize a release or require a specific next tag.
 
 ## Current upgrade range
 
@@ -40,19 +48,15 @@ These are maintainer test builds, not official releases. CI uses read-only repos
 | 0.5.0-beta.5.test.2 | 2.10.2 | 2.10.2 |
 | 0.5.0-beta.5.test.999 | 2.19.99 | 2.19.99 |
 | Official 0.5.0-beta.6 | 2.20.0 | 2.20.0 |
+| 0.5.0-beta.6.test.1 | 2.20.1 | 2.20.1 |
+| 0.5.0-beta.6.test.2 | 2.20.2 | 2.20.2 |
 
 The native counter is independent of the application's semantic version and starts above the previously published installer versions. Windows MSI only compares its first three numeric components; the new counter uses a common safe subset for Windows and macOS. Existing package identities, Windows upgrade UUID, installation directories and downgrade protection are unchanged.
 
 ## Allocating the next official release
 
-Keep `packaging/native-version-plan.txt` append-only. Its columns are:
+The checked-in `packaging/native-version-plan.txt` still controls official tags. Append a row before releasing the next official version. Preserve all historical rows. The fields are the new tag, an increasing allocation ID (formerly the first workflow run), the preceding official native counter plus one, and the reserved test slots. Use 999 slots. The next official counter is the new start plus the slot count. CI rejects exhausted ranges and incomplete release metadata instead of issuing a duplicate.
 
-```text
-target|first shared Native Installer CI run number|first native counter|test slots
-```
-
-Before developing against the next release, append a row for its intended official version. Use a first run number greater than the previous row's first run and at or below the next actual shared workflow run number. Reserve a new native range starting strictly above the previous row's official counter (previous start + slots). The new official counter is start + slots. For the next release append a fresh interval above Beta 6 (2.20.0), using the next shared workflow run number. Windows and macOS installer smoke-test fixtures follow the latest allocation automatically. The range is limited to 1–10,000 test slots; an out-of-range run fails rather than wrapping. Do not reset or rename the shared CI workflow or alter an existing allocation. Rebase outdated branches before installing their artifacts; versions generated from an older plan remain below the official target of that plan.
-
-The test prefix for beta.N, alpha.N or rc.N uses the preceding sequence plus `.test.<slot>` (e.g. beta.4.test.1 sorts below beta.5). Stable and hotfix targets use a reserved RC test prefix for the target numeric version. Gradle validates the ordering of plan rows, counter bounds, sequence bounds and historical mappings. The release coordinator accepts only the latest planned official tag. Unallocated newer versions cannot be packaged; update the plan first.
+For example, after Beta 6 the next allocation starts at 22001, and 999 test slots leave 23000 for the next official installer. The next official tag might be another beta, an RC or stable. Tests remain `0.5.0-beta.6.test.N` until that tag is published. After an RC they follow the same rule, such as `0.5.0-rc.1.test.N`. After stable, the test uses the next hotfix number with `-alpha.0.test.N`, so it sorts above stable and below the next official hotfix or feature release.
 
 Native installer smoke tests build representative packages and exercise fresh installation, repeated upgrades and preserved user-data fixtures. Windows additionally verifies rejection of older MSI versions. macOS verifies the allocated CFBundleVersion, component package identity and the installed application version. JDK 25 jpackage may emit a component receipt version of 0 independently of CFBundleVersion; the receipt is not used as the application version. The smoke test exercises the actual installation sequence; the app updater does not offer downgrades. Real-device testing and a published release's actual update path should still be checked before release.

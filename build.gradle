@@ -113,7 +113,11 @@ def historicalCutoff = releaseKey('0.5.0-beta.4')
 def lastKey = historicalCutoff
 long lastNative = 20000L
 long lastFirstRun = 0L
-versionPlanFile.readLines('UTF-8').each { line ->
+// The coordinator shares the published tag's allocation and one provisional
+// smoke-test target. Official packaging always uses the checked-in plan.
+def ciPlan = providers.environmentVariable('PINDB_CI_VERSION_PLAN').orElse('')
+def planLines = ciPlan.get() ? ciPlan.get().split(';', -1).toList() : versionPlanFile.readLines('UTF-8')
+planLines.each { line ->
     if (!line.trim() || line.startsWith('#')) return
     def fields = line.split('\\|', -1)
     if (fields.length != 4 || fields.drop(1).any { !(it ==~ /[1-9][0-9]*/) }) {
@@ -125,22 +129,21 @@ versionPlanFile.readLines('UTF-8').each { line ->
     long start = fields[2].toLong()
     long slots = fields[3].toLong()
     if (compareKeys(key, lastKey) <= 0 || firstRun <= lastFirstRun ||
-            start <= lastNative || slots > 10000L || start > 2559999L - slots) {
+            slots > 10000L || start > 2559999L - slots ||
+            start != lastNative + 1L || slots < 999L) {
         throw new GradleException("Overlapping, non-monotonic or exhausted native version plan: ${line}")
     }
-    def numeric = target.split('-', 2)[0]
-    def suffix = target.contains('-') ? target.split('-', 2)[1].split('\\.') : null
-    // A test before beta.N is beta.(N-1).test.K, not beta.N.test.K
-    // (the latter would sort AFTER the intended official release).
-    def prefix = suffix == null ? "${numeric}-rc.2147483647.test" :
-            "${numeric}-${suffix[0]}.${suffix[1].toInteger() - 1}.test"
-    def prefixKey = key.toList()
-    prefixKey[4] = suffix == null ? 2 : key[4]
-    prefixKey[5] = suffix == null ? Integer.MAX_VALUE : key[5] - 1
-    if (compareKeys(prefixKey, lastKey) < 0) {
-        throw new GradleException("Test version range is not newer than the preceding release: ${line}")
+    // Keep the same test lineage even when the next tag changes channels.
+    // A stable release sorts above every prerelease of its own number.
+    String previous = releasePlans.isEmpty() ? '0.5.0-beta.4' : releasePlans.last().target
+    String prefix = previous + '.test'
+    if (lastKey[4] == 3) {
+        def (major, minor, patch, hotfix) = lastKey
+        String next = hotfix < 99 ? "${major}.${minor}.${patch}.${hotfix + 1}" :
+                "${major}.${minor}.${patch + 1}"
+        prefix = next + '-alpha.0.test'
     }
-    releasePlans.add([target: target, firstRun: firstRun, start: start, slots: slots, prefix: prefix.toString()])
+    releasePlans.add([target: target, firstRun: firstRun, start: start, slots: slots, prefix: prefix])
     lastKey = key
     lastNative = start + slots
     lastFirstRun = firstRun
@@ -246,7 +249,8 @@ def nativeSmokeVersions = { plan, String candidate ->
     windowsNativeVersion(candidate) // validates the candidate slot
     int previousIndex = releasePlans.indexOf(plan) - 1
     def previous = previousIndex < 0 ? '0.5.0-beta.4' : releasePlans[previousIndex].target
-    def slots = [1L, Math.min(2L, plan.slots), candidate.substring(prefix.length()).toLong()].unique().sort()
+    long current = candidate.substring(prefix.length()).toLong()
+    def slots = [Math.max(1L, current - 1), current, Math.min(current + 1, plan.slots)].unique().sort()
     return [previous] + slots.collect { prefix + it } + [plan.target]
 }
 
@@ -338,19 +342,20 @@ tasks.register('writeCiInstallerVersion') {
     group = 'distribution'
     description = 'Allocates the shared application and native versions for a CI workflow run.'
     def output = layout.buildDirectory.file('ci-installer-version.txt')
-    def runNumber = providers.gradleProperty('ciRunNumber')
+    def sequence = providers.gradleProperty('ciTestSequence')
     inputs.file(versionPlanFile)
-    inputs.property('ciRunNumber', runNumber.orElse(''))
+    inputs.property('ciPlan', ciPlan)
+    inputs.property('ciTestSequence', sequence.orElse(''))
     outputs.file(output)
     doLast {
         def plan = releasePlans.last()
-        def raw = runNumber.orNull
-        if (raw == null || !(raw ==~ /[1-9][0-9]*/)) {
-            throw new GradleException('Supply the shared workflow run number with -PciRunNumber.')
+        def raw = sequence.orNull
+        if (!ciPlan.get() || raw == null || !(raw ==~ /[1-9][0-9]{0,4}/)) {
+            throw new GradleException('Supply the published CI plan and -PciTestSequence.')
         }
-        long slot = raw.toLong() - plan.firstRun + 1
+        long slot = raw.toLong()
         if (slot < 1 || slot > plan.slots) {
-            throw new GradleException("CI run is outside the reserved test interval for ${plan.target}; update the next release plan.")
+            throw new GradleException("CI test range exhausted before ${plan.target}. Refusing to reuse an installer version.")
         }
         def appVersion = plan.prefix + '.' + slot
         def nativeVersion = windowsNativeVersion(appVersion)
@@ -364,6 +369,7 @@ tasks.register('writeNativeInstallerSmokeVersions') {
     description = 'Writes the previous official, test candidates, and next official installer versions.'
     def output = layout.buildDirectory.file('native-installer-smoke-versions.txt')
     inputs.file(versionPlanFile)
+    inputs.property('ciPlan', ciPlan)
     inputs.property('candidate', semanticVersion)
     outputs.file(output)
     doLast {
@@ -380,6 +386,7 @@ tasks.register('writeWindowsNativeVersion') {
     def output = layout.buildDirectory.file('windows-native-version.txt')
     inputs.property('semanticVersion', semanticVersion)
     inputs.file(versionPlanFile)
+    inputs.property('ciPlan', ciPlan)
     outputs.file(output)
     doLast {
         output.get().asFile.parentFile.mkdirs()

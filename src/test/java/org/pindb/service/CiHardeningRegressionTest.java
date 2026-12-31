@@ -58,12 +58,21 @@ class CiHardeningRegressionTest {
         String macos = workflow(".github/workflows/macos-ci.yml");
         String windows = workflow(".github/workflows/windows-ci.yml");
         assertTrue(coordinator.contains("writeCiInstallerVersion"));
-        assertTrue(coordinator.contains("GITHUB_RUN_NUMBER"));
+        assertTrue(coordinator.contains("python3 scripts/ci_installer.py"));
+        assertTrue(coordinator.contains("-PciTestSequence="));
+        assertTrue(coordinator.contains("actions: read"));
+        for (String workflow : List.of(coordinator, workflow(".github/workflows/release.yml"))) {
+            assertTrue(workflow.contains("group: pindb-native-installers"));
+            assertTrue(workflow.contains("queue: max"));
+        }
         assertTrue(coordinator.contains("./.github/workflows/windows-ci.yml"));
         assertTrue(coordinator.contains("./.github/workflows/macos-ci.yml"));
         assertTrue(coordinator.contains("contents: read"));
         for (String nativeWorkflow : List.of(macos, windows)) {
             assertTrue(nativeWorkflow.contains("workflow_call:"));
+            assertTrue(nativeWorkflow.contains("PINDB_CI_VERSION_PLAN"));
+            assertTrue(nativeWorkflow.contains("inputs.allocation_attempt != github.run_attempt"));
+            assertTrue(nativeWorkflow.contains("Upload verified installer ${{ inputs.app_version }}"));
             assertTrue(nativeWorkflow.contains("CI_APP_VERSION"));
             assertTrue(nativeWorkflow.contains("CI_NATIVE_VERSION"));
             assertTrue(nativeWorkflow.contains("pindb-test-"));
