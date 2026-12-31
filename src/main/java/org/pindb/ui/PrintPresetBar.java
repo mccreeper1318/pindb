@@ -104,7 +104,6 @@ final class PrintPresetBar extends VBox {
         dialog.setTitle(title);
         dialog.setHeaderText("Name this print preset for the current database.");
         dialog.setContentText("Name:");
-        dialog.getDialogPane().getStylesheets().setAll(getScene().getStylesheets());
         dialog.showAndWait().ifPresent(name -> attempt(() -> reload(save.apply(name))));
     }
 

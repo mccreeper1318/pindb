@@ -1,5 +1,6 @@
 package org.pindb.ui;
 
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -104,7 +105,7 @@ public final class PrintPreviewDialog {
 
         Scene scene = new Scene(root, 920, 740);
         if (owner != null && owner.getScene() != null) {
-            scene.getStylesheets().setAll(owner.getScene().getStylesheets());
+            Bindings.bindContent(scene.getStylesheets(), owner.getScene().getStylesheets());
         }
         stage.setScene(scene);
         stage.setOnCloseRequest(event -> result = Result.CANCEL);

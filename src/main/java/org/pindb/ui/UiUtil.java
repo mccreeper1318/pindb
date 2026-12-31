@@ -1,5 +1,6 @@
 package org.pindb.ui;
 
+import javafx.application.ColorScheme;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -8,6 +9,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.Region;
 import javafx.stage.Window;
+import javafx.util.Subscription;
 import org.pindb.model.FieldDefinition;
 import org.pindb.model.FieldType;
 import org.pindb.service.SettingsService;
@@ -25,16 +27,39 @@ public final class UiUtil {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, uuuu");
     private static final DateTimeFormatter DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("MMM d, uuuu h:mm a");
 
+    private static final Object THEME_SUBSCRIPTION = new Object();
+
     private UiUtil() {
     }
 
     public static void applyStyles(Scene scene, SettingsService settings) {
-        scene.getStylesheets().clear();
+        applyTheme(scene, settings.theme());
+    }
+
+    static void applyTheme(Scene scene, SettingsService.Theme theme) {
+        if (scene.getProperties().remove(THEME_SUBSCRIPTION) instanceof Subscription previous) {
+            previous.unsubscribe();
+        }
+        switch (theme) {
+            case LIGHT -> setStylesheets(scene, ColorScheme.LIGHT);
+            case DARK -> setStylesheets(scene, ColorScheme.DARK);
+            case SYSTEM -> {
+                // Scene preferences follow the desktop while visible and resync when shown again.
+                // subscribe also delivers the current scheme immediately.
+                Subscription changes = scene.getPreferences().colorSchemeProperty()
+                        .subscribe(scheme -> setStylesheets(scene, scheme));
+                scene.getProperties().put(THEME_SUBSCRIPTION, changes);
+            }
+        }
+    }
+
+    private static void setStylesheets(Scene scene, ColorScheme scheme) {
         String base = Objects.requireNonNull(UiUtil.class.getResource("/org/pindb/app/app.css")).toExternalForm();
-        scene.getStylesheets().add(base);
-        if (settings.theme() == SettingsService.Theme.DARK) {
-            scene.getStylesheets().add(Objects.requireNonNull(
-                    UiUtil.class.getResource("/org/pindb/app/dark.css")).toExternalForm());
+        if (scheme == ColorScheme.DARK) {
+            String dark = Objects.requireNonNull(UiUtil.class.getResource("/org/pindb/app/dark.css")).toExternalForm();
+            scene.getStylesheets().setAll(base, dark);
+        } else {
+            scene.getStylesheets().setAll(base);
         }
     }
 

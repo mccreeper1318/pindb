@@ -21,6 +21,7 @@
 - Updated the Gradle wrapper from 9.9.2 to 9.9.3 (PR #198).
 
 ### Fixed
+- Fixed the System theme so PinDB matches the desktop at startup and switches between light and dark while open (Issue #231).
 - Allocated the Beta 6 installer version range and updated native upgrade tests so Beta 5 installations can upgrade safely.
 - Fixed printed table borders extending into unused page space by keeping tables aligned to the top and ending their borders at the last populated row (Issue #214).
 - Fixed Fedora CI and release Gradle cache path mismatches so dependency and wrapper caches are saved from the actual build directory (Issue #201).
