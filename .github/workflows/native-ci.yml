@@ -10,12 +10,20 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+# Hold the lock through both uploads so simultaneous PRs cannot reuse a slot.
+concurrency:
+  group: pindb-native-installers
+  queue: max
 
 jobs:
   version:
     name: Allocate shared test installer version
     runs-on: ubuntu-24.04
     outputs:
+      allocation_attempt: ${{ steps.allocate.outputs.attempt }}
+      version_plan: ${{ steps.history.outputs.plan }}
       app_version: ${{ steps.allocate.outputs.app_version }}
       native_version: ${{ steps.allocate.outputs.native_version }}
     steps:
@@ -27,24 +35,37 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - name: Allocate version from the shared run number
+      - name: Test installer version selection
+        run: python3 -B -m unittest discover -s scripts -p 'test_ci_installer.py'
+      - name: Read published releases and previous test uploads
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_installer.py
+      - name: Allocate the next shared installer version
         id: allocate
+        env:
+          PINDB_CI_VERSION_PLAN: ${{ steps.history.outputs.plan }}
+          CI_TEST_SEQUENCE: ${{ steps.history.outputs.sequence }}
         shell: bash
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon writeCiInstallerVersion "-PciRunNumber=$GITHUB_RUN_NUMBER"
+          ./gradlew --no-daemon writeCiInstallerVersion "-PciTestSequence=$CI_TEST_SEQUENCE"
           mapfile -t versions < build/ci-installer-version.txt
           [[ "${versions[0]}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+){0,2}-(alpha|beta|rc)\.[0-9]+\.test\.[0-9]+$ ]]
           [[ "${versions[1]}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "app_version=${versions[0]}" >> "$GITHUB_OUTPUT"
           echo "native_version=${versions[1]}" >> "$GITHUB_OUTPUT"
-          echo "Test installer: ${versions[0]} (native ${versions[1]})"
+          echo "Run $GITHUB_RUN_NUMBER test installer: ${versions[0]} (native ${versions[1]})"
   windows:
     name: Windows x64
     needs: version
     uses: ./.github/workflows/windows-ci.yml
     with:
+      allocation_attempt: ${{ needs.version.outputs.allocation_attempt }}
+      version_plan: ${{ needs.version.outputs.version_plan }}
       app_version: ${{ needs.version.outputs.app_version }}
       native_version: ${{ needs.version.outputs.native_version }}
   macos:
@@ -52,5 +73,7 @@ jobs:
     needs: version
     uses: ./.github/workflows/macos-ci.yml
     with:
+      allocation_attempt: ${{ needs.version.outputs.allocation_attempt }}
+      version_plan: ${{ needs.version.outputs.version_plan }}
       app_version: ${{ needs.version.outputs.app_version }}
       native_version: ${{ needs.version.outputs.native_version }}

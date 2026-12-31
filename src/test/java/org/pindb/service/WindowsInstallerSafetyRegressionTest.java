@@ -39,7 +39,7 @@ class WindowsInstallerSafetyRegressionTest {
         assertTrue(workflow.contains("check packageWindows"));
         assertTrue(workflow.contains("CI_APP_VERSION"));
         assertTrue(workflow.contains("CI_NATIVE_VERSION"));
-        assertTrue(workflow.contains("Upload verified Windows test installer"));
+        assertTrue(workflow.contains("Upload verified installer ${{ inputs.app_version }}"));
         assertTrue(workflow.contains("Expected exactly one Windows EXE installer"));
         assertTrue(workflow.contains("Smoke-test Windows installer safety"));
         assertTrue(workflow.contains("windows-installer-safety-smoke.ps1"));

@@ -234,6 +234,9 @@ jobs:
           echo "macOS release run: $MACOS_RUN_ID"
 
   publish:
+    concurrency:
+      group: pindb-native-installers
+      queue: max
     name: Verify assets and publish release
     needs:
       - prepare

@@ -3,6 +3,12 @@ name: Windows CI
 on:
   workflow_call:
     inputs:
+      allocation_attempt:
+        required: true
+        type: string
+      version_plan:
+        required: true
+        type: string
       app_version:
         required: true
         type: string
@@ -14,6 +20,7 @@ permissions:
   contents: read
 
 env:
+  PINDB_CI_VERSION_PLAN: ${{ inputs.version_plan }}
   CI_APP_VERSION: ${{ inputs.app_version }}
   CI_NATIVE_VERSION: ${{ inputs.native_version }}
 
@@ -21,6 +28,12 @@ jobs:
   windows-test:
     runs-on: windows-2025
     steps:
+      - name: Reject a stale allocation on a partial rerun
+        if: inputs.allocation_attempt != github.run_attempt
+        shell: bash
+        run: |
+          echo "::error::Re-run all jobs to allocate against the latest release and test installers."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -65,7 +78,7 @@ jobs:
       - name: Smoke-test Windows installer safety
         shell: pwsh
         run: .\scripts\windows-installer-safety-smoke.ps1
-      - name: Upload verified Windows test installer
+      - name: Upload verified installer ${{ inputs.app_version }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pindb-test-${{ inputs.app_version }}-windows-x64-${{ github.sha }}-attempt-${{ github.run_attempt }}

@@ -30,7 +30,7 @@ GitHub-generated source archives are additional downloads and not counted. The h
 
 ## Native package versions
 
-Installer filenames and the application display use the normalized application version. From 0.5.0 Beta 5 onward, both official installers use the monotonic native counter reserved in `packaging/native-version-plan.txt`. Native metadata for historical tags is unchanged. A new release must be explicitly allocated before its tag is pushed. See [CI test installers](ci-test-installers.md) and [update-system.md](update-system.md).
+Installer filenames and the application display use the normalized application version. From 0.5.0 Beta 5 onward, both official installers use the monotonic native counter reserved in `packaging/native-version-plan.txt`. Native metadata for historical tags is unchanged. Allocate each official release before pushing its tag. Test builds automatically advance from the highest published tag and the last uploaded test. See [CI test installers](ci-test-installers.md) and [update-system.md](update-system.md).
 
 ## macOS release automation
 

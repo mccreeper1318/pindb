@@ -3,6 +3,12 @@ name: macOS CI
 on:
   workflow_call:
     inputs:
+      allocation_attempt:
+        required: true
+        type: string
+      version_plan:
+        required: true
+        type: string
       app_version:
         required: true
         type: string
@@ -14,6 +20,7 @@ permissions:
   contents: read
 
 env:
+  PINDB_CI_VERSION_PLAN: ${{ inputs.version_plan }}
   CI_APP_VERSION: ${{ inputs.app_version }}
   CI_NATIVE_VERSION: ${{ inputs.native_version }}
 
@@ -31,6 +38,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
 
     steps:
+      - name: Reject a stale allocation on a partial rerun
+        if: inputs.allocation_attempt != github.run_attempt
+        shell: bash
+        run: |
+          echo "::error::Re-run all jobs to allocate against the latest release and test installers."
+          exit 1
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -77,7 +90,7 @@ jobs:
         shell: bash
         run: bash scripts/macos-installer-upgrade-smoke.sh
 
-      - name: Upload macOS PKG
+      - name: Upload verified installer ${{ inputs.app_version }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pindb-test-${{ inputs.app_version }}-macos-${{ matrix.release_arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
